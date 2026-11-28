@@ -26,7 +26,7 @@
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>SampleHostPath</_Parameter1>
-      <_Parameter2>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'samples', 'DotNetAgentSurface.Samples.CliAndMcp', 'bin', '$(Configuration)', '$(TargetFramework)', 'tasktracker.dll'))</_Parameter2>
+      <_Parameter2>$([MSBuild]::NormalizePath('$(ArtifactsPath)', 'bin', 'DotNetAgentSurface.Samples.CliAndMcp', '$(Configuration.ToLowerInvariant())', 'tasktracker.dll'))</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 

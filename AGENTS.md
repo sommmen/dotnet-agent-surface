@@ -35,7 +35,8 @@ folder next to this repository's checkout; otherwise read them on GitHub.
   [DEVELOPMENT.md](DEVELOPMENT.md#repository-layout) for the full layout.
 
 Build with `dotnet build DotNetAgentSurface.slnx` and test with
-`dotnet test DotNetAgentSurface.slnx`.
+`dotnet test DotNetAgentSurface.slnx`. Build output goes to the git-ignored `.a/` folder (artifacts output);
+deleting it is a clean build.
 
 ## Commit conventions
 

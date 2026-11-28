@@ -72,6 +72,7 @@ jobs:
     needs: [build-and-test, lowest-dependencies]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Report CI result
         run: |
@@ -81,3 +82,4 @@ jobs:
             exit 1
           fi
           echo "All CI checks passed."
+

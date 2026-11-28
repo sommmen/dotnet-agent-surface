@@ -39,16 +39,11 @@ Build with `dotnet build DotNetAgentSurface.slnx` and test with
 
 ## Commit conventions
 
-Use Conventional Commits for every commit message and pull request title:
-
-```
-<type>(<scope>): <description>
-```
-
-- `type` — one of `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `build`,
-  `ci`, `perf`, `style`
-- `scope` — the module, package, or area the change touches
-- `description` — a short, imperative summary of the change
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for
+every commit message and pull request title: `<type>[optional scope]: <description>`.
+Types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
+`revert`, `style`, `test`. Mark a breaking change with `!` after the type or
+scope, or a `BREAKING CHANGE:` footer.
 
 Examples:
 

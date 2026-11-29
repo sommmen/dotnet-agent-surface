@@ -111,7 +111,7 @@ public static class OperationCatalogBuilderExtensions
                 }
 
                 var invocation = new ApiEndpointInvocation(endpoint, httpMethod, applicationServices);
-                var handler = ResolveHandlerMethod(null, endpoint);
+                var handler = ResolveHandlerMethod(endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), endpoint);
                 builder.Add(CreateUniqueName(httpMethod, path, names),
                     invocation.CreateDelegate([]), options =>
                     {

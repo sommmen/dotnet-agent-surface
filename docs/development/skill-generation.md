@@ -87,7 +87,7 @@ The generator renders whatever the catalog already resolved; it never reads XML 
 
 Consequences for `generate` and `check`:
 
-- The declaring assembly's `<AssemblyName>.xml` must exist next to it when the command runs, so the project needs `GenerateDocumentationFile` (see the [README](../../README.md#descriptions-from-xml-comments)). Without the file the descriptions resolve empty, and `check` reports the committed snapshot as stale.
+- The declaring assembly's `<AssemblyName>.xml` must exist next to it when the command runs, so the project needs `GenerateDocumentationFile` (see the [README](../../README.md#descriptions-from-xml-comments)). Without the file the descriptions resolve empty, so `generate` and `check` print a `warning DAS001` line on standard error for each affected operation, and `check` also reports the committed snapshot as stale (exit 1) because the rendered text differs.
 - Determinism now also rests on normalization: summaries are flattened to one line (whitespace runs, CRLF/LF and inline `<see>`/`<c>`/`<paramref>` tags collapse), so identical source yields identical text on every OS.
 - The reference sample is `samples/DotNetAgentSurface.Samples.Cli`: its operations in `TaskTrackerService` carry no description strings, and the committed `skill/` snapshot is generated from their `<summary>` and `<param>` text.
 

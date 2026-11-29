@@ -393,8 +393,10 @@ documentation comment ID generation, text normalization, the name-only
 parameter tables, CLI option help, and MCP input-schema `description` fields
 (`OperationSchemaGenerator` emits per-property `description`), are implemented.
 `OperationCatalog.DocumentationDiagnostics` and `RequireDescription` strict mode
-are also available. Skill-command warning/report integration and the extended
-XML-sourced size-budget coverage remain planned.
+are also available. The extended XML-sourced size-budget coverage is implemented:
+`SkillReferenceGeneratorTests` generates a 120-operation XML-documented catalog
+with and without `IncludeRemarks` and asserts the same `SKILL.md` budget.
+Skill-command warning/report integration remains planned.
 
 **Phase 3 — Satellites, then the optional source generator.**
 ASP.NET Core, Hangfire class-based jobs, and MCP-native ingestion consume the

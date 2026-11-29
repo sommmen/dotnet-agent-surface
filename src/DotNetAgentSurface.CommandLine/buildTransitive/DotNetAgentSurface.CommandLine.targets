@@ -1,0 +1,39 @@
+<Project>
+
+  <!-- Opt-in: set AgentSurfaceSkillCheck or AgentSurfaceSkillGenerate to true; runs once per build, on the first target framework. -->
+  <PropertyGroup>
+    <AgentSurfaceSkillCheck Condition="'$(AgentSurfaceSkillCheck)' == ''">false</AgentSurfaceSkillCheck>
+    <AgentSurfaceSkillGenerate Condition="'$(AgentSurfaceSkillGenerate)' == ''">false</AgentSurfaceSkillGenerate>
+    <AgentSurfaceSkillOutputDirectory Condition="'$(AgentSurfaceSkillOutputDirectory)' == ''">$(MSBuildProjectDirectory)/skill</AgentSurfaceSkillOutputDirectory>
+    <AgentSurfaceSkillCommandPrefix Condition="'$(AgentSurfaceSkillCommandPrefix)' == ''"></AgentSurfaceSkillCommandPrefix>
+    <AgentSurfaceSkillArguments Condition="'$(AgentSurfaceSkillArguments)' == ''"></AgentSurfaceSkillArguments>
+    <_AgentSurfaceSkillFirstTargetFramework Condition="'$(TargetFrameworks)' != ''">$([System.String]::Copy('$(TargetFrameworks)').Split(';')[0].Trim())</_AgentSurfaceSkillFirstTargetFramework>
+  </PropertyGroup>
+
+  <Target Name="_AgentSurfaceSkillResolveHost" Condition="'$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe'">
+    <PropertyGroup>
+      <_AgentSurfaceSkillDotnetHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</_AgentSurfaceSkillDotnetHost>
+      <_AgentSurfaceSkillDotnetHost Condition="'$(_AgentSurfaceSkillDotnetHost)' == ''">dotnet</_AgentSurfaceSkillDotnetHost>
+      <_AgentSurfaceSkillHostCommand Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">"$(_AgentSurfaceSkillDotnetHost)" "$(TargetPath)"</_AgentSurfaceSkillHostCommand>
+      <_AgentSurfaceSkillHostCommand Condition="'$(TargetFrameworkIdentifier)' != '.NETCoreApp'">"$(TargetPath)"</_AgentSurfaceSkillHostCommand>
+      <_AgentSurfaceSkillVerbs Condition="'$(AgentSurfaceSkillCommandPrefix)' != ''">$(AgentSurfaceSkillCommandPrefix) </_AgentSurfaceSkillVerbs>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="AgentSurfaceSkillCheck"
+          AfterTargets="Build"
+          DependsOnTargets="_AgentSurfaceSkillResolveHost"
+          Condition="'$(AgentSurfaceSkillCheck)' == 'true' AND '$(AgentSurfaceSkillGenerate)' != 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe' AND '$(IsCrossTargetingBuild)' != 'true' AND ('$(_AgentSurfaceSkillFirstTargetFramework)' == '' OR '$(_AgentSurfaceSkillFirstTargetFramework)' == '$(TargetFramework)')">
+    <Exec Command="$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)check --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+  <Target Name="AgentSurfaceSkillGenerate"
+          AfterTargets="Build"
+          DependsOnTargets="_AgentSurfaceSkillResolveHost"
+          Condition="'$(AgentSurfaceSkillGenerate)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe' AND '$(IsCrossTargetingBuild)' != 'true' AND ('$(_AgentSurfaceSkillFirstTargetFramework)' == '' OR '$(_AgentSurfaceSkillFirstTargetFramework)' == '$(TargetFramework)')">
+    <Exec Command="$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)generate --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+</Project>

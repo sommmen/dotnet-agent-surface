@@ -12,12 +12,16 @@ public static class SkillGeneratorCommand
     /// <summary>Relative directory used when a host does not pass an explicit <c>--out-dir</c> (or <c>--output</c>) value.</summary>
     public const string DefaultOutputDirectory = "skill";
 
+    private const string DocumentationWarningPrefix = "warning DAS001:";
+
     /// <summary>
     /// Executes a <c>generate</c> or <c>check</c> verb against <paramref name="catalog"/>.
     /// Follows the same exit code conventions as <see cref="OperationCommandLineAdapter"/>:
     /// 0 success, 1 failure, 2 usage error, 130 cancellation. Generated output is kept small
     /// with a root-level <c>SKILL.md</c> plus a <c>references/</c> directory for detailed command
-    /// and schema data.
+    /// and schema data. <see cref="OperationCatalog.DocumentationDiagnostics"/> are reported as one
+    /// <c>warning DAS001: ...</c> line each on <see cref="CommandLineExecutionResult.Error"/> by <c>generate</c> and
+    /// <c>check</c>; they never change the exit code, and the <c>DAS001</c> code lets MSBuild <c>Exec</c> surface them as build warnings.
     /// </summary>
     /// <param name="args">The verb and its arguments, e.g. <c>["generate", "--output", "skill"]</c>.</param>
     /// <param name="catalog">The operation catalog to render a skill reference for.</param>
@@ -95,7 +99,7 @@ public static class SkillGeneratorCommand
         var isCurrent = options is null ? generator.IsCurrent(catalog, outputDirectory) : generator.IsCurrent(catalog, outputDirectory, options);
         if (!force && isCurrent)
         {
-            return CommandLineExecutionResult.Success("Skill reference is already current.");
+            return WithDiagnostics(CommandLineExecutionResult.Success("Skill reference is already current."), catalog);
         }
 
         if (options is null)
@@ -107,7 +111,7 @@ public static class SkillGeneratorCommand
             generator.Generate(catalog, outputDirectory, options);
         }
 
-        return CommandLineExecutionResult.Success($"Skill reference generated in '{outputDirectory}'.");
+        return WithDiagnostics(CommandLineExecutionResult.Success($"Skill reference generated in '{outputDirectory}'."), catalog);
     }
 
     private static CommandLineExecutionResult ExecuteCheck(string[] rest, OperationCatalog catalog, string outputDirectoryDefault, SkillGenerationOptions? generationOptions)
@@ -116,9 +120,22 @@ public static class SkillGeneratorCommand
         var generator = new SkillReferenceGenerator();
 
         var isCurrent = generationOptions is null ? generator.IsCurrent(catalog, outputDirectory) : generator.IsCurrent(catalog, outputDirectory, generationOptions);
-        return isCurrent
-            ? CommandLineExecutionResult.Success("Skill reference is current.")
-            : CommandLineExecutionResult.Failure($"Skill reference in '{outputDirectory}' is missing or stale. Run 'generate' to update it.");
+        return WithDiagnostics(
+            isCurrent
+                ? CommandLineExecutionResult.Success("Skill reference is current.")
+                : CommandLineExecutionResult.Failure($"Skill reference in '{outputDirectory}' is missing or stale. Run 'generate' to update it."),
+            catalog);
+    }
+
+    private static CommandLineExecutionResult WithDiagnostics(CommandLineExecutionResult result, OperationCatalog catalog)
+    {
+        if (catalog.DocumentationDiagnostics.Count == 0)
+        {
+            return result;
+        }
+
+        var warnings = string.Join("\n", catalog.DocumentationDiagnostics.Select(static diagnostic => $"{DocumentationWarningPrefix} {diagnostic.Message}"));
+        return result with { Error = string.IsNullOrEmpty(result.Error) ? warnings : result.Error + "\n" + warnings };
     }
 
     private static (string OutputDirectory, bool Force) ParseGenerateOptions(string[] arguments, string outputDirectoryDefault)

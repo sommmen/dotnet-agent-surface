@@ -31,6 +31,11 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (skill generator diagnostics and MSBuild integration, #124, #125)
+
+- `SkillGeneratorCommand` `generate` and `check` now print each `OperationCatalog.DocumentationDiagnostics` entry (an operation with an empty resolved description) to standard error as `warning DAS001: <message>`. Exit codes and standard output are unchanged, and catalogs without diagnostics print nothing extra.
+- `DotNetAgentSurface.CommandLine` ships opt-in `buildTransitive` MSBuild targets for executable hosts: `-p:AgentSurfaceSkillCheck=true` runs `check` after build and fails it when the skill reference is stale, and `-p:AgentSurfaceSkillGenerate=true` regenerates it. Off by default; `AgentSurfaceSkillOutputDirectory`, `AgentSurfaceSkillCommandPrefix` and `AgentSurfaceSkillArguments` tune the command.
+
 ### Documented (XML documentation requirements, #123)
 
 - README gains a *Descriptions from XML comments* section: the `GenerateDocumentationFile` requirement, `CS1591` guidance, per-host opt-in (`UseXmlDocumentation()`) and the single-file, trimming/AOT and container caveats; `core-catalog.md` and `skill-generation.md` describe the description resolution order.

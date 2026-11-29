@@ -189,6 +189,30 @@ bool IsCurrent(OperationCatalog catalog, string outputDirectory, SkillGeneration
 to how `outputDirectoryDefault` already works) so hosts do not need custom
 wiring to set them.
 
+## Generator command diagnostics and MSBuild integration
+
+`SkillGeneratorCommand` reports `OperationCatalog.DocumentationDiagnostics` (operations that resolved to an empty description)
+from both `generate` and `check` as one `warning DAS001: <message>` line each on standard error. Warnings never change the exit
+code (`generate` 0, `check` 0 current / 1 stale) and stdout is unchanged; a catalog without diagnostics prints nothing extra, so
+hosts that do not use XML documentation see no difference. The `DAS001: ` shape is the MSBuild canonical-warning format, so the
+build integration below surfaces them as build warnings without parsing.
+
+The `DotNetAgentSurface.CommandLine` package ships `buildTransitive/DotNetAgentSurface.CommandLine.targets`, an opt-in
+integration for executable hosts (`OutputType` `Exe`) that expose the command. Nothing runs by default, so generation is never
+forced on a build:
+
+| Property | Default | Effect |
+|---|---|---|
+| `AgentSurfaceSkillCheck` | `false` | After `Build`, runs `<host> check --out-dir <dir>`; a stale or missing skill reference fails the build (exit 1). |
+| `AgentSurfaceSkillGenerate` | `false` | After `Build`, runs `<host> generate --out-dir <dir>`, which only rewrites a stale reference. Wins over `AgentSurfaceSkillCheck` when both are set. |
+| `AgentSurfaceSkillOutputDirectory` | `$(MSBuildProjectDirectory)/skill` | Skill directory passed as `--out-dir`. |
+| `AgentSurfaceSkillCommandPrefix` | empty | Verb path in front of `generate`/`check`, for example `skill` for a `DotNetAgentSurface.Hosting` host. |
+| `AgentSurfaceSkillArguments` | empty | Extra arguments appended to the command. |
+
+The targets run the just-built host (`dotnet <TargetPath>` for .NET, the executable itself for .NET Framework) with an `Exec`
+task, skip design-time builds, and are not hooked into `dotnet publish` or packing. They check the same committed `skill/`
+directory the explicit command does, so CI can enable `-p:AgentSurfaceSkillCheck=true` while local builds stay untouched.
+
 ## Determinism and stale-file detection
 
 The existing `IsCurrent` check only verifies that three fixed filenames

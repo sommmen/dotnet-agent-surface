@@ -8,7 +8,7 @@ builder.Services.AddSingleton<TaskTrackerService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddAuthorization();
 
-builder.Services.AddAgentSurfaceFromApiExplorer(catalog => catalog.AddFromType<TaskTrackerService>());
+builder.Services.AddAgentSurfaceFromApiExplorer(catalog => catalog.UseXmlDocumentation().AddFromType<TaskTrackerService>());
 
 var app = builder.Build();
 

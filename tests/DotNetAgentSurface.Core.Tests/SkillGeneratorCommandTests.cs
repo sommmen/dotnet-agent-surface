@@ -119,6 +119,42 @@ public sealed class SkillGeneratorCommandTests : IDisposable
         Assert.False(SkillGeneratorCommand.CanHandle(["some-operation"]));
     }
 
+    [Fact]
+    public async Task Generate_and_check_report_empty_description_diagnostics_as_warnings_without_changing_exit_codes()
+    {
+        var catalog = OperationCatalog.Discover(typeof(UndocumentedOperations));
+
+        var generated = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        var current = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        var noop = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        File.Delete(Path.Combine(_outputDirectory, "SKILL.md"));
+        var stale = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, generated.ExitCode);
+        Assert.Equal(0, current.ExitCode);
+        Assert.Equal(0, noop.ExitCode);
+        Assert.Equal(1, stale.ExitCode);
+        foreach (var result in new[] { generated, current, noop })
+        {
+            Assert.Equal("warning DAS001: Operation 'undocumented' has an empty resolved description.", result.Error);
+        }
+
+        Assert.StartsWith("Skill reference in", stale.Error);
+        Assert.EndsWith("warning DAS001: Operation 'undocumented' has an empty resolved description.", stale.Error);
+    }
+
+    [Fact]
+    public async Task Generate_and_check_emit_no_warnings_for_a_fully_documented_catalog()
+    {
+        var catalog = CreateCatalog();
+
+        var generated = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        var current = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(generated.Error);
+        Assert.Null(current.Error);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_outputDirectory))
@@ -128,6 +164,12 @@ public sealed class SkillGeneratorCommandTests : IDisposable
     }
 
     private static OperationCatalog CreateCatalog() => OperationCatalog.Discover(typeof(ReferenceOperations));
+
+    private sealed class UndocumentedOperations
+    {
+        [AgentOperation("undocumented")]
+        public string Undocumented() => "x";
+    }
 
     private sealed class ReferenceOperations
     {

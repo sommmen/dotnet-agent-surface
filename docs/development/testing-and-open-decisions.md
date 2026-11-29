@@ -65,7 +65,7 @@ Explicit operation aliases and deterministic overload-collision diagnostics are 
 
 ### Generation model — resolved with future extension
 
-Make the main entry point an explicit generator command that invokes the existing `SkillReferenceGenerator` and supports check or stale detection. Build-time or MSBuild integration is future work, not a prerequisite for the initial release; it may be added later as an opt-in integration that does not force generation on every build.
+Make the main entry point an explicit generator command that invokes the existing `SkillReferenceGenerator` and supports check or stale detection. Build-time integration is an opt-in MSBuild layer on top of that command, not a replacement for it: the `DotNetAgentSurface.CommandLine` package ships `buildTransitive` targets that run `check` or `generate` after build only when `AgentSurfaceSkillCheck` or `AgentSurfaceSkillGenerate` is set to `true`, so generation is never forced on every build (see [skill generation](skill-generation.md#generator-command-diagnostics-and-msbuild-integration)). `generate` and `check` also report empty-description operations from `OperationCatalog.DocumentationDiagnostics` as warnings on standard error without changing exit codes.
 
 ### Packages and namespaces — resolved
 
@@ -114,7 +114,7 @@ Explore an optional source-generation path for statically known, explicitly anno
 3. **Completed.** Renderer abstraction and Toon.DotNet-backed TOON output with explicit JSON mode — see "TOON and output contract" above; [PR #57](https://github.com/sommmen/dotnet-agent-surface/pull/57) migrated the encoder from `Cysharp/ToonEncoder` to `Toon.DotNet`.
 4. **Completed.** AXI-oriented projections, configurable truncation, `--fields`, `--full`, total counts, and structured empty/error output — see "Projection, truncation, and `--fields`" above.
 5. **Completed.** Overload and alias support with deterministic naming rules — see "Overloads and aliases" above.
-6. **Completed.** Explicit generator CLI command; MSBuild integration remains future, opt-in work — see "Generation model" above.
+6. **Completed.** Explicit generator CLI command, plus opt-in `buildTransitive` MSBuild targets (`AgentSurfaceSkillCheck`/`AgentSurfaceSkillGenerate`, off by default) and documentation-diagnostic warnings from `generate`/`check` — see "Generation model" above.
 7. **In progress (Phase 1 and selected Phase 2 complete).** Source operation and parameter descriptions from C# XML documentation comments so annotations stop duplicating text the code already carries — see [XML documentation comments as operation metadata](xml-doc-comments.md) and the corresponding milestone in [`tracking.md`](tracking.md) for the remaining Phase 3 backlog (ASP.NET Core/Hangfire class-job XML integration, native MCP XML fallback, and optional source-generated documentation source).
 
 ### AXI best-effort compliance — resolved

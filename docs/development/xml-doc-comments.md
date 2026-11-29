@@ -328,8 +328,10 @@ required argument. Behavior:
   malformed XML.
 - An operation ends up with an **empty** description → surfaced through a
   diagnostics report in the same shape the Hangfire satellite already uses for
-  registration/skip/warning reports, and reported as a warning by the
-  `skill generate`/`check` CLI commands. This replaces today's unconditional
+  registration/skip/warning reports (`OperationCatalog.DocumentationDiagnostics`),
+  and reported as `warning DAS001: ...` lines on standard error by the
+  `skill generate`/`check` CLI commands (exit codes unchanged; the opt-in MSBuild
+  targets surface them as build warnings). This replaces today's unconditional
   `OperationCatalogException` on an empty *attribute* description; the throw
   survives only for an explicitly supplied blank string and under strict mode.
 - Add an opt-in strict mode (`OperationDocumentationOptions.RequireDescription`)

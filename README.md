@@ -127,6 +127,8 @@ skills/
 
 Keeping the MCP server outside a WinForms or WPF process prevents protocol traffic from being mixed with GUI output. A Windows service can either host the shared services directly or expose them to separate hosts through named pipes or HTTP.
 
+To keep the committed skill directory current, a host that references `DotNetAgentSurface.CommandLine` can opt in to an after-build check with `-p:AgentSurfaceSkillCheck=true` (or regeneration with `-p:AgentSurfaceSkillGenerate=true`); nothing runs by default. See [skill generation](docs/development/skill-generation.md#generator-command-diagnostics-and-msbuild-integration).
+
 ## Compatibility and dependencies
 
 `Core`, `CommandLine`, and `Mcp` multi-target `net10.0;netstandard2.0`, which covers .NET Framework 4.6.1+ (the `samples/DotNetAgentSurface.Samples.LegacyDesktop` sample validates the downlevel path against a real `net472` host). Building blocks:

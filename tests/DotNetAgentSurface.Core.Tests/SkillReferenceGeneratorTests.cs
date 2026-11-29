@@ -109,6 +109,37 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Generate_keeps_SKILL_md_within_the_documented_size_budget_for_large_XML_sourced_catalogs(bool includeRemarks)
+    {
+        var xmlPath = Path.Combine(_outputDirectory, "large-catalog.xml");
+        Directory.CreateDirectory(_outputDirectory);
+        File.WriteAllText(xmlPath, BuildLargeCatalogDocumentationXml());
+
+        var catalog = OperationCatalog.Discover(
+            new XmlOperationDocumentationSource(xmlPath),
+            new OperationDocumentationOptions { IncludeRemarks = includeRemarks },
+            typeof(LargeXmlDocumentedOperations));
+        var generator = new SkillReferenceGenerator();
+        var options = new SkillGenerationOptions("large-xml-cli", "A skill with a large, XML-documented catalog", "large-xml-cli");
+
+        generator.Generate(catalog, _outputDirectory, options);
+
+        Assert.Equal(120, catalog.Operations.Count);
+        Assert.All(catalog.Operations, operation => Assert.StartsWith("Operation ", operation.Description, StringComparison.Ordinal));
+        Assert.All(catalog.Operations, operation => Assert.Equal(includeRemarks, operation.Description.Contains("Remarks for operation ", StringComparison.Ordinal)));
+
+        var skill = File.ReadAllText(Path.Combine(_outputDirectory, "SKILL.md"));
+        var lineCount = skill.TrimEnd('\r', '\n').Split('\n').Length;
+        var byteCount = Encoding.UTF8.GetByteCount(skill);
+
+        Assert.True(lineCount < 150, $"Expected SKILL.md to stay under 150 lines but it had {lineCount}.");
+        Assert.True(byteCount < 4096, $"Expected SKILL.md to stay under ~4KB but it was {byteCount} bytes.");
+        Assert.True(Directory.EnumerateFiles(Path.Combine(_outputDirectory, "references", "commands")).Any());
+    }
+
+    [Theory]
     [InlineData(20, false)]
     [InlineData(21, true)]
     public void Generate_shards_commands_only_once_the_operation_count_threshold_is_exceeded(int operationCount, bool expectSharded)
@@ -216,6 +247,380 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
     {
         [AgentOperation("archive", "Archives a project", Category = "projects archived", Examples = ["--id 42"])]
         public string Archive(int id) => $"Archived {id}";
+    }
+
+    private static string BuildLargeCatalogDocumentationXml()
+    {
+        var members = new StringBuilder();
+        for (var index = 0; index < 120; index++)
+        {
+            var id = $"M:DotNetAgentSurface.Core.Tests.SkillReferenceGeneratorTests.LargeXmlDocumentedOperations.Op{index:000}(System.String)";
+            members.Append($"<member name=\"{id}\"><summary>Operation {index} summarises a long but realistic description of what this command does for the caller.</summary><remarks>Remarks for operation {index} describe edge cases, side effects and the expected output in additional detail.</remarks><param name=\"name\">The name of the item that operation {index} acts upon.</param></member>");
+        }
+        return $"<doc><members>{members}</members></doc>";
+    }
+
+    private sealed class LargeXmlDocumentedOperations
+    {
+        [AgentOperation("op000", Category = "group0")]
+        public string Op000(string name) => name;
+
+        [AgentOperation("op001", Category = "group0")]
+        public string Op001(string name) => name;
+
+        [AgentOperation("op002", Category = "group0")]
+        public string Op002(string name) => name;
+
+        [AgentOperation("op003", Category = "group0")]
+        public string Op003(string name) => name;
+
+        [AgentOperation("op004", Category = "group0")]
+        public string Op004(string name) => name;
+
+        [AgentOperation("op005", Category = "group0")]
+        public string Op005(string name) => name;
+
+        [AgentOperation("op006", Category = "group0")]
+        public string Op006(string name) => name;
+
+        [AgentOperation("op007", Category = "group0")]
+        public string Op007(string name) => name;
+
+        [AgentOperation("op008", Category = "group0")]
+        public string Op008(string name) => name;
+
+        [AgentOperation("op009", Category = "group0")]
+        public string Op009(string name) => name;
+
+        [AgentOperation("op010", Category = "group0")]
+        public string Op010(string name) => name;
+
+        [AgentOperation("op011", Category = "group0")]
+        public string Op011(string name) => name;
+
+        [AgentOperation("op012", Category = "group0")]
+        public string Op012(string name) => name;
+
+        [AgentOperation("op013", Category = "group0")]
+        public string Op013(string name) => name;
+
+        [AgentOperation("op014", Category = "group0")]
+        public string Op014(string name) => name;
+
+        [AgentOperation("op015", Category = "group0")]
+        public string Op015(string name) => name;
+
+        [AgentOperation("op016", Category = "group0")]
+        public string Op016(string name) => name;
+
+        [AgentOperation("op017", Category = "group0")]
+        public string Op017(string name) => name;
+
+        [AgentOperation("op018", Category = "group0")]
+        public string Op018(string name) => name;
+
+        [AgentOperation("op019", Category = "group0")]
+        public string Op019(string name) => name;
+
+        [AgentOperation("op020", Category = "group1")]
+        public string Op020(string name) => name;
+
+        [AgentOperation("op021", Category = "group1")]
+        public string Op021(string name) => name;
+
+        [AgentOperation("op022", Category = "group1")]
+        public string Op022(string name) => name;
+
+        [AgentOperation("op023", Category = "group1")]
+        public string Op023(string name) => name;
+
+        [AgentOperation("op024", Category = "group1")]
+        public string Op024(string name) => name;
+
+        [AgentOperation("op025", Category = "group1")]
+        public string Op025(string name) => name;
+
+        [AgentOperation("op026", Category = "group1")]
+        public string Op026(string name) => name;
+
+        [AgentOperation("op027", Category = "group1")]
+        public string Op027(string name) => name;
+
+        [AgentOperation("op028", Category = "group1")]
+        public string Op028(string name) => name;
+
+        [AgentOperation("op029", Category = "group1")]
+        public string Op029(string name) => name;
+
+        [AgentOperation("op030", Category = "group1")]
+        public string Op030(string name) => name;
+
+        [AgentOperation("op031", Category = "group1")]
+        public string Op031(string name) => name;
+
+        [AgentOperation("op032", Category = "group1")]
+        public string Op032(string name) => name;
+
+        [AgentOperation("op033", Category = "group1")]
+        public string Op033(string name) => name;
+
+        [AgentOperation("op034", Category = "group1")]
+        public string Op034(string name) => name;
+
+        [AgentOperation("op035", Category = "group1")]
+        public string Op035(string name) => name;
+
+        [AgentOperation("op036", Category = "group1")]
+        public string Op036(string name) => name;
+
+        [AgentOperation("op037", Category = "group1")]
+        public string Op037(string name) => name;
+
+        [AgentOperation("op038", Category = "group1")]
+        public string Op038(string name) => name;
+
+        [AgentOperation("op039", Category = "group1")]
+        public string Op039(string name) => name;
+
+        [AgentOperation("op040", Category = "group2")]
+        public string Op040(string name) => name;
+
+        [AgentOperation("op041", Category = "group2")]
+        public string Op041(string name) => name;
+
+        [AgentOperation("op042", Category = "group2")]
+        public string Op042(string name) => name;
+
+        [AgentOperation("op043", Category = "group2")]
+        public string Op043(string name) => name;
+
+        [AgentOperation("op044", Category = "group2")]
+        public string Op044(string name) => name;
+
+        [AgentOperation("op045", Category = "group2")]
+        public string Op045(string name) => name;
+
+        [AgentOperation("op046", Category = "group2")]
+        public string Op046(string name) => name;
+
+        [AgentOperation("op047", Category = "group2")]
+        public string Op047(string name) => name;
+
+        [AgentOperation("op048", Category = "group2")]
+        public string Op048(string name) => name;
+
+        [AgentOperation("op049", Category = "group2")]
+        public string Op049(string name) => name;
+
+        [AgentOperation("op050", Category = "group2")]
+        public string Op050(string name) => name;
+
+        [AgentOperation("op051", Category = "group2")]
+        public string Op051(string name) => name;
+
+        [AgentOperation("op052", Category = "group2")]
+        public string Op052(string name) => name;
+
+        [AgentOperation("op053", Category = "group2")]
+        public string Op053(string name) => name;
+
+        [AgentOperation("op054", Category = "group2")]
+        public string Op054(string name) => name;
+
+        [AgentOperation("op055", Category = "group2")]
+        public string Op055(string name) => name;
+
+        [AgentOperation("op056", Category = "group2")]
+        public string Op056(string name) => name;
+
+        [AgentOperation("op057", Category = "group2")]
+        public string Op057(string name) => name;
+
+        [AgentOperation("op058", Category = "group2")]
+        public string Op058(string name) => name;
+
+        [AgentOperation("op059", Category = "group2")]
+        public string Op059(string name) => name;
+
+        [AgentOperation("op060", Category = "group3")]
+        public string Op060(string name) => name;
+
+        [AgentOperation("op061", Category = "group3")]
+        public string Op061(string name) => name;
+
+        [AgentOperation("op062", Category = "group3")]
+        public string Op062(string name) => name;
+
+        [AgentOperation("op063", Category = "group3")]
+        public string Op063(string name) => name;
+
+        [AgentOperation("op064", Category = "group3")]
+        public string Op064(string name) => name;
+
+        [AgentOperation("op065", Category = "group3")]
+        public string Op065(string name) => name;
+
+        [AgentOperation("op066", Category = "group3")]
+        public string Op066(string name) => name;
+
+        [AgentOperation("op067", Category = "group3")]
+        public string Op067(string name) => name;
+
+        [AgentOperation("op068", Category = "group3")]
+        public string Op068(string name) => name;
+
+        [AgentOperation("op069", Category = "group3")]
+        public string Op069(string name) => name;
+
+        [AgentOperation("op070", Category = "group3")]
+        public string Op070(string name) => name;
+
+        [AgentOperation("op071", Category = "group3")]
+        public string Op071(string name) => name;
+
+        [AgentOperation("op072", Category = "group3")]
+        public string Op072(string name) => name;
+
+        [AgentOperation("op073", Category = "group3")]
+        public string Op073(string name) => name;
+
+        [AgentOperation("op074", Category = "group3")]
+        public string Op074(string name) => name;
+
+        [AgentOperation("op075", Category = "group3")]
+        public string Op075(string name) => name;
+
+        [AgentOperation("op076", Category = "group3")]
+        public string Op076(string name) => name;
+
+        [AgentOperation("op077", Category = "group3")]
+        public string Op077(string name) => name;
+
+        [AgentOperation("op078", Category = "group3")]
+        public string Op078(string name) => name;
+
+        [AgentOperation("op079", Category = "group3")]
+        public string Op079(string name) => name;
+
+        [AgentOperation("op080", Category = "group4")]
+        public string Op080(string name) => name;
+
+        [AgentOperation("op081", Category = "group4")]
+        public string Op081(string name) => name;
+
+        [AgentOperation("op082", Category = "group4")]
+        public string Op082(string name) => name;
+
+        [AgentOperation("op083", Category = "group4")]
+        public string Op083(string name) => name;
+
+        [AgentOperation("op084", Category = "group4")]
+        public string Op084(string name) => name;
+
+        [AgentOperation("op085", Category = "group4")]
+        public string Op085(string name) => name;
+
+        [AgentOperation("op086", Category = "group4")]
+        public string Op086(string name) => name;
+
+        [AgentOperation("op087", Category = "group4")]
+        public string Op087(string name) => name;
+
+        [AgentOperation("op088", Category = "group4")]
+        public string Op088(string name) => name;
+
+        [AgentOperation("op089", Category = "group4")]
+        public string Op089(string name) => name;
+
+        [AgentOperation("op090", Category = "group4")]
+        public string Op090(string name) => name;
+
+        [AgentOperation("op091", Category = "group4")]
+        public string Op091(string name) => name;
+
+        [AgentOperation("op092", Category = "group4")]
+        public string Op092(string name) => name;
+
+        [AgentOperation("op093", Category = "group4")]
+        public string Op093(string name) => name;
+
+        [AgentOperation("op094", Category = "group4")]
+        public string Op094(string name) => name;
+
+        [AgentOperation("op095", Category = "group4")]
+        public string Op095(string name) => name;
+
+        [AgentOperation("op096", Category = "group4")]
+        public string Op096(string name) => name;
+
+        [AgentOperation("op097", Category = "group4")]
+        public string Op097(string name) => name;
+
+        [AgentOperation("op098", Category = "group4")]
+        public string Op098(string name) => name;
+
+        [AgentOperation("op099", Category = "group4")]
+        public string Op099(string name) => name;
+
+        [AgentOperation("op100", Category = "group5")]
+        public string Op100(string name) => name;
+
+        [AgentOperation("op101", Category = "group5")]
+        public string Op101(string name) => name;
+
+        [AgentOperation("op102", Category = "group5")]
+        public string Op102(string name) => name;
+
+        [AgentOperation("op103", Category = "group5")]
+        public string Op103(string name) => name;
+
+        [AgentOperation("op104", Category = "group5")]
+        public string Op104(string name) => name;
+
+        [AgentOperation("op105", Category = "group5")]
+        public string Op105(string name) => name;
+
+        [AgentOperation("op106", Category = "group5")]
+        public string Op106(string name) => name;
+
+        [AgentOperation("op107", Category = "group5")]
+        public string Op107(string name) => name;
+
+        [AgentOperation("op108", Category = "group5")]
+        public string Op108(string name) => name;
+
+        [AgentOperation("op109", Category = "group5")]
+        public string Op109(string name) => name;
+
+        [AgentOperation("op110", Category = "group5")]
+        public string Op110(string name) => name;
+
+        [AgentOperation("op111", Category = "group5")]
+        public string Op111(string name) => name;
+
+        [AgentOperation("op112", Category = "group5")]
+        public string Op112(string name) => name;
+
+        [AgentOperation("op113", Category = "group5")]
+        public string Op113(string name) => name;
+
+        [AgentOperation("op114", Category = "group5")]
+        public string Op114(string name) => name;
+
+        [AgentOperation("op115", Category = "group5")]
+        public string Op115(string name) => name;
+
+        [AgentOperation("op116", Category = "group5")]
+        public string Op116(string name) => name;
+
+        [AgentOperation("op117", Category = "group5")]
+        public string Op117(string name) => name;
+
+        [AgentOperation("op118", Category = "group5")]
+        public string Op118(string name) => name;
+
+        [AgentOperation("op119", Category = "group5")]
+        public string Op119(string name) => name;
     }
 
     private sealed class XmlDocumentedOperations

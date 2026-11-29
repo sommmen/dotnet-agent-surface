@@ -158,11 +158,11 @@ Phase 2 — parameter descriptions and surfaces:
 
 Phase 3 — satellites and the optional source generator:
 
-- [ ] ASP.NET Core: controller-action and Minimal API handler `<summary>` replaces the synthesized `"Invokes ASP.NET Core {method} /{route}."` text.
-- [ ] Hangfire: class-based job discovery resolves the job method's `<summary>`; storage-discovered recurring jobs keep their synthesized text.
-- [ ] MCP-native: `DescriptionAttribute` keeps winning; `<summary>` fills the gap when it is absent.
-- [ ] Evaluate a source-generated `IOperationDocumentationSource` for trimmed/Native AOT hosts, folded into the [explicit-metadata registration and source generation work item](testing-and-open-decisions.md#explicit-metadata-registration-and-source-generation--work-item). It must stay opt-in and complementary to the runtime reader, which is the only path that sees referenced assemblies and delegate-registered third-party types.
+- Moved to GitHub issue [#119](https://github.com/sommmen/dotnet-agent-surface/issues/119): ASP.NET Core: controller-action and Minimal API handler `<summary>` replaces the synthesized `"Invokes ASP.NET Core {method} /{route}."` text.
+- Moved to GitHub issue [#120](https://github.com/sommmen/dotnet-agent-surface/issues/120): Hangfire: class-based job discovery resolves the job method's `<summary>`; storage-discovered recurring jobs keep their synthesized text.
+- Moved to GitHub issue [#121](https://github.com/sommmen/dotnet-agent-surface/issues/121): MCP-native: `DescriptionAttribute` keeps winning; `<summary>` fills the gap when it is absent.
+- Moved to GitHub issue [#122](https://github.com/sommmen/dotnet-agent-surface/issues/122): Evaluate a source-generated `IOperationDocumentationSource` for trimmed/Native AOT hosts, folded into the [explicit-metadata registration and source generation work item](testing-and-open-decisions.md#explicit-metadata-registration-and-source-generation--work-item). It must stay opt-in and complementary to the runtime reader, which is the only path that sees referenced assemblies and delegate-registered third-party types.
 
 Documentation:
 
-- [ ] Document the `<GenerateDocumentationFile>true</GenerateDocumentationFile>` requirement, `CS1591` guidance, and the single-file/trimming/container caveats in `README.md`; update [`core-catalog.md`](core-catalog.md) and [`skill-generation.md`](skill-generation.md); update the task-tracker sample to drop duplicated description strings and regenerate its committed skill snapshot.
+- Moved to GitHub issue [#123](https://github.com/sommmen/dotnet-agent-surface/issues/123): Document the `<GenerateDocumentationFile>true</GenerateDocumentationFile>` requirement, `CS1591` guidance, and the single-file/trimming/container caveats in `README.md`; update [`core-catalog.md`](core-catalog.md) and [`skill-generation.md`](skill-generation.md); update the task-tracker sample to drop duplicated description strings and regenerate its committed skill snapshot.

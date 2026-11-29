@@ -13,8 +13,7 @@ for the generator that consumes the resulting text.
 Phase 1 is complete and the core Phase 2 descriptor, rendering, and catalog
 validation work is implemented. Satellite integration, skill-command diagnostic
 reporting, extended size-budget coverage, and the optional source generator
-remain planned. Progress is tracked as the "XML doc comments as operation
-metadata" milestone in [tracking.md](tracking.md).
+remain planned and are tracked as GitHub issues.
 
 ## Current state
 

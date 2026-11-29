@@ -16,5 +16,3 @@
 - [ ] If this PR adds, removes, or changes a documented API, update the
       relevant doc under [`docs/development/`](../docs/development/) and/or
       [`features/`](../features/).
-- [ ] `docs/development/tracking.md` reflects the current status of the
-      milestone this PR contributes to.

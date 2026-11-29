@@ -448,3 +448,7 @@ tmp/
 # Commit Serena's project config; ignore its machine-local index and memories.
 .serena/*
 !.serena/project.yml
+
+### Repo-specific ###
+# .NET artifacts output (UseArtifactsOutput), see Directory.Build.props
+.a/

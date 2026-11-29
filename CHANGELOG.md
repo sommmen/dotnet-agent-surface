@@ -494,6 +494,5 @@ This version was originally integrated against [issue #28](https://github.com/so
 
 Versions prior to `0.1.14-preview` (`0.1.1-preview` through `0.1.13-preview`,
 PRs [#3](https://github.com/sommmen/dotnet-agent-surface/pull/3)–[#14](https://github.com/sommmen/dotnet-agent-surface/pull/14))
-predate this changelog and predate the first Hangfire satellite APIs; see
-[`docs/development/tracking.md`](docs/development/tracking.md) for the full
-milestone history if needed.
+predate this changelog and predate the first Hangfire satellite APIs; see the git history
+for their details.

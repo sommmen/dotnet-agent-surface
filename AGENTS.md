@@ -30,7 +30,7 @@ folder next to this repository's checkout; otherwise read them on GitHub.
   `.AspNetCore`, `.Hangfire` and `.SignalR`.
 - `tests/` — one test project per library (xUnit v3 on Microsoft.Testing.Platform).
 - `samples/` — host applications demonstrating each surface.
-- `docs/development/` — design slices and `tracking.md`; `features/` — feature plans.
+- `docs/development/` — design slices; `features/` — feature plans. Open work is tracked as GitHub issues.
 - `DotNetAgentSurface.slnx` — the solution. See
   [DEVELOPMENT.md](DEVELOPMENT.md#repository-layout) for the full layout.
 

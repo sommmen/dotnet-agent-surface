@@ -219,6 +219,82 @@ public sealed class OperationCatalogBuilderTests
         Assert.Contains("second", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void Add_without_description_prefers_summary_over_fallback_and_explicit_text_over_both()
+    {
+        var source = new MethodDocumentationSource(("From summary.", Method(nameof(Double))));
+        var catalog = new OperationCatalogBuilder()
+            .UseDocumentation(source)
+            .Add("documented", (Func<int, int>)Double, options => options.FallbackDescription = "Synthesized.")
+            .Add("explicit", "Explicit.", Double, options => options.FallbackDescription = "Synthesized.")
+            .Build();
+
+        Assert.Equal("From summary.", catalog.Operations.Single(static operation => operation.Name == "documented").Description);
+        Assert.Equal("Explicit.", catalog.Operations.Single(static operation => operation.Name == "explicit").Description);
+    }
+
+    [Fact]
+    public void Add_without_description_uses_fallback_when_there_is_no_summary_or_no_documentation_source()
+    {
+        var withSource = new OperationCatalogBuilder()
+            .UseDocumentation(new MethodDocumentationSource())
+            .Add("op", (Func<int, int>)Double, options => options.FallbackDescription = "Synthesized.")
+            .Build();
+        var withoutSource = new OperationCatalogBuilder()
+            .Add("op", (Func<int, int>)Double, options => options.FallbackDescription = "Synthesized.")
+            .Build();
+
+        Assert.Equal("Synthesized.", Assert.Single(withSource.Operations).Description);
+        Assert.Equal("Synthesized.", Assert.Single(withoutSource.Operations).Description);
+        Assert.Empty(withSource.DocumentationDiagnostics);
+    }
+
+    [Fact]
+    public void Add_without_description_or_fallback_reports_a_diagnostic_and_fails_in_strict_mode()
+    {
+        var catalog = new OperationCatalogBuilder().Add("op", (Func<int, int>)Double).Build();
+
+        Assert.Equal(string.Empty, Assert.Single(catalog.Operations).Description);
+        Assert.Single(catalog.DocumentationDiagnostics);
+        Assert.Throws<OperationCatalogException>(() => new OperationCatalogBuilder()
+            .UseDocumentation(new MethodDocumentationSource(), new OperationDocumentationOptions { RequireDescription = true })
+            .Add("op", (Func<int, int>)Double)
+            .Build());
+    }
+
+    [Fact]
+    public void DocumentationMethod_overrides_the_registered_method_as_the_documentation_target()
+    {
+        var documented = Method(nameof(Documented));
+        var catalog = new OperationCatalogBuilder()
+            .UseDocumentation(new MethodDocumentationSource(("From the documented method.", documented)))
+            .Add("op", (Func<int, int>)Double, options => options.DocumentationMethod = documented)
+            .AddMethod(documented, "method-op", options => options.FallbackDescription = "Synthesized.")
+            .Build();
+
+        Assert.All(catalog.Operations, static operation => Assert.Equal("From the documented method.", operation.Description));
+    }
+
+    private static int Documented(int value) => value;
+
+    private static System.Reflection.MethodInfo Method(string name) =>
+        typeof(OperationCatalogBuilderTests).GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+    private sealed class MethodDocumentationSource(params (string Summary, System.Reflection.MethodInfo Method)[] entries) : IOperationDocumentationSource
+    {
+        public OperationDocumentation? GetDocumentation(System.Reflection.MethodInfo method)
+        {
+            foreach (var (summary, documented) in entries)
+            {
+                if (documented == method)
+                {
+                    return new OperationDocumentation(summary, null, new Dictionary<string, string>(), null);
+                }
+            }
+
+            return null;
+        }
+    }
     private static int Double(int value) => value * 2;
 
     private sealed class RecordingOperation(string name)

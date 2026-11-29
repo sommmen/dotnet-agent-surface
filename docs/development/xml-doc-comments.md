@@ -8,12 +8,14 @@ project, [core catalog and abstractions](core-catalog.md) for the metadata
 model this extends, and [skill and reference generation](skill-generation.md)
 for the generator that consumes the resulting text.
 
-## Status: partially implemented
+## Status: implemented
 
-Phase 1 is complete and the core Phase 2 descriptor, rendering, and catalog
-validation work is implemented. Satellite integration, skill-command diagnostic
-reporting, extended size-budget coverage, and the optional source generator
-remain planned and are tracked as GitHub issues.
+Phase 1 and Phase 2 are implemented: the core reader and optional description, parameter descriptions on every
+surface, `OperationCatalog.DocumentationDiagnostics` and `RequireDescription` strict mode, extended size-budget
+coverage, and skill-command `warning DAS001` reporting with the opt-in MSBuild integration. The Phase 3 satellites
+(ASP.NET Core, Hangfire class-based jobs and MCP-native import) consume the same seam. The optional source generator has
+been evaluated and is not planned as a standalone deliverable; see
+[the evaluation](xml-doc-source-generator-evaluation.md).
 
 ## Current state
 
@@ -345,18 +347,26 @@ required argument. Behavior:
 
 ### 8. Satellites
 
-Each satellite gets the same seam, in priority order after any explicitly
-supplied text:
+Satellites cannot pass their synthesized text to `OperationCatalogBuilder.Add(name, description, ...)`, because that
+description is explicit and never consults the documentation source. Core therefore offers description-less
+overloads, `Add(name, delegate, configure)` and `AddMethod(method, name, configure)`, which resolve through the
+builder's source. `OperationRegistrationOptions.DocumentationMethod` names the documented member (default: the
+registered method itself) and `OperationRegistrationOptions.FallbackDescription` carries the synthesized text. The
+precedence is explicit text, then `<summary>`, then the fallback, then empty plus a diagnostic. A builder without
+`UseDocumentation`/`UseXmlDocumentation` yields exactly the fallback, so output is unchanged.
 
-- **ASP.NET Core** — controller actions and Minimal API handlers have
-  `MethodInfo`s, so their `<summary>` replaces
-  `"Invokes ASP.NET Core GET /orders/{id}."`. This is the direct analogue of the
-  OpenAPI behavior and the most visible win.
-- **Hangfire** — class-based job discovery (`AddHangfireJobTypes(...)`) resolves
-  the job method's `<summary>`; storage-discovered recurring jobs have no
-  `MethodInfo` and keep their synthesized text.
-- **MCP-native** — `DescriptionAttribute` remains the explicit source and keeps
-  winning; `<summary>` fills the gap when it is absent.
+- **ASP.NET Core** — controller actions (`ControllerActionDescriptor.MethodInfo`) and Minimal API handlers (the
+  `MethodInfo` in endpoint metadata) supply the `<summary>` that replaces
+  `"Invokes ASP.NET Core GET /orders/{id}."`. Lambdas and compiler-generated handlers have no XML entry, so they keep
+  the synthesized text.
+- **Hangfire** — class-based discovery (`RegisterJobs`, `RegisterAllOptionsJobs`, `RegisterAttributeJobs`,
+  `AddHangfireJobTypes`) resolves the `<summary>` of the job's execution method. The class summary is deliberately not
+  a secondary fallback: the operation enqueues that method, and a second source would make the text depend on which
+  member happens to be documented. Text assigned in `Enrich` stays explicit and wins. Storage-discovered recurring
+  jobs, job-status and workflow-test operations have no job method behind the operation and keep their synthesized
+  text.
+- **MCP-native** — `DescriptionAttribute` remains the explicit source and keeps winning; `<summary>` fills the gap
+  when it is absent, ahead of the `Title` and tool-name fallbacks.
 
 ## Alternative considered: source generator
 
@@ -413,7 +423,7 @@ documentation comment ID generation, text normalization, the name-only
 `AgentOperationAttribute` constructor, and the resolution precedence in
 `OperationDescriptor`. Default behavior unchanged.
 
-**Phase 2 — Parameter descriptions and surfaces (partially implemented).**
+**Phase 2 — Parameter descriptions and surfaces (implemented).**
 `OperationParameterDescriptor.Description`, rendered in `SKILL.md` reference
 parameter tables, CLI option help, and MCP input-schema `description` fields
 (`OperationSchemaGenerator` emits per-property `description`), are implemented.
@@ -421,12 +431,11 @@ parameter tables, CLI option help, and MCP input-schema `description` fields
 are also available. The extended XML-sourced size-budget coverage is implemented:
 `SkillReferenceGeneratorTests` generates a 120-operation XML-documented catalog
 with and without `IncludeRemarks` and asserts the same `SKILL.md` budget.
-Skill-command warning/report integration remains planned.
+Skill-command warning reporting is implemented (`warning DAS001` from `skill generate`/`check`).
 
-**Phase 3 — Satellites, then the optional source generator.**
+**Phase 3 — Satellites (implemented), then the optional source generator (evaluated).**
 ASP.NET Core, Hangfire class-based jobs, and MCP-native ingestion consume the
-seam. Afterwards, evaluate a source-generated documentation source for
-trimmed/AOT hosts.
+seam (implemented). The source-generated documentation source for trimmed/AOT hosts was evaluated and is deferred (see [the evaluation](xml-doc-source-generator-evaluation.md)).
 
 ## Testing strategy
 

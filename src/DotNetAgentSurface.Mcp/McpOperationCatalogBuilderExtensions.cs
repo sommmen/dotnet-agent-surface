@@ -39,6 +39,8 @@ public static class McpOperationCatalogBuilderExtensions
     /// imported as MCP annotations and do not affect <see cref="AgentSafetyLevel"/> unless
     /// <see cref="McpToolImportOptions.SafetyMapping"/> says so; hint-only is the default here, whereas the overload
     /// without <paramref name="configure"/> keeps mapping destructive tools to <see cref="AgentSafetyLevel.Dangerous"/>.
+    /// A <see cref="DescriptionAttribute"/> on a method is the tool description and wins over its XML <c>&lt;summary&gt;</c> (when the builder
+    /// uses a documentation source); without either, the <see cref="McpServerToolAttribute.Title"/> and then the tool name are used.
     /// A <see cref="DescriptionAttribute"/> on a parameter
     /// becomes that parameter's description and wins over XML documentation.
     /// </remarks>
@@ -91,9 +93,9 @@ public static class McpOperationCatalogBuilderExtensions
             {
                 var attribute = method.GetCustomAttribute<McpServerToolAttribute>(inherit: false)!;
                 var name = string.IsNullOrWhiteSpace(attribute.Name) ? DeriveName(method) : attribute.Name!;
-                var description = method.GetCustomAttribute<DescriptionAttribute>(inherit: false)?.Description;
-                description = string.IsNullOrWhiteSpace(description) ? attribute.Title : description;
-                description = string.IsNullOrWhiteSpace(description) ? name : description!;
+                var explicitDescription = method.GetCustomAttribute<DescriptionAttribute>(inherit: false)?.Description;
+                var hasExplicitDescription = !string.IsNullOrWhiteSpace(explicitDescription);
+                var fallbackDescription = string.IsNullOrWhiteSpace(attribute.Title) ? name : attribute.Title!;
                 var sdkAnnotations = TryGetSdkAnnotations(method);
 
                 void Configure(OperationRegistrationOptions options)
@@ -108,6 +110,8 @@ public static class McpOperationCatalogBuilderExtensions
                     options.Destructive = sdkAnnotations?.DestructiveHint;
                     options.Idempotent = sdkAnnotations?.IdempotentHint;
                     options.OpenWorld = sdkAnnotations?.OpenWorldHint;
+                    options.DocumentationMethod = method;
+                    options.FallbackDescription = fallbackDescription;
                     if (attribute.UseStructuredContent)
                     {
                         options.PolicyMetadata.Add(new McpStructuredContentHint());
@@ -116,11 +120,26 @@ public static class McpOperationCatalogBuilderExtensions
 
                 if (importOptions.ResolveTargetsFromServices)
                 {
-                    builder.AddMethod(method, name, description, Configure);
+                    if (hasExplicitDescription)
+                    {
+                        builder.AddMethod(method, name, explicitDescription!, Configure);
+                    }
+                    else
+                    {
+                        builder.AddMethod(method, name, Configure);
+                    }
                 }
                 else
                 {
-                    builder.Add(name, description, CreateDelegate(method, method.IsStatic ? null : target), Configure);
+                    var implementation = CreateDelegate(method, method.IsStatic ? null : target);
+                    if (hasExplicitDescription)
+                    {
+                        builder.Add(name, explicitDescription!, implementation, Configure);
+                    }
+                    else
+                    {
+                        builder.Add(name, implementation, Configure);
+                    }
                 }
             }
         }

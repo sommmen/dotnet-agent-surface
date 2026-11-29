@@ -192,6 +192,44 @@ public sealed class ApiExplorerRegistrationTests
         Assert.Contains("scoped", Assert.IsType<AspNetCoreEndpointResponse>(result.Value).Body);
     }
 
+    [Fact]
+    public async Task Uses_handler_xml_summary_and_degrades_to_synthesized_text_for_undocumented_handlers()
+    {
+        await using var app = CreateApplication();
+        app.MapGet("/documented", DocumentedHandlers.Handle);
+        app.MapGet("/lambda", () => Results.Ok());
+        app.MapGet("/hidden", DocumentedHandlers.HandleHidden).ExcludeFromDescription();
+        app.MapControllers();
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        var source = new HandlerDocumentationSource(
+            typeof(DocumentedHandlers).GetMethod(nameof(DocumentedHandlers.Handle))!,
+            typeof(DocumentedHandlers).GetMethod(nameof(DocumentedHandlers.HandleHidden))!,
+            typeof(ControllerEndpoints).GetMethod(nameof(ControllerEndpoints.Get))!);
+        var catalog = Register(app, builder => builder.UseDocumentation(source));
+        string Description(string name) => catalog.Operations.Single(operation => operation.Name == name).Description;
+
+        Assert.Equal("Documented: Handle.", Description("aspnet_get_documented"));
+        Assert.Equal("Documented: HandleHidden.", Description("aspnet_get_hidden"));
+        Assert.Equal("Documented: Get.", Description("aspnet_get_controller"));
+        Assert.Equal("Invokes ASP.NET Core GET /lambda.", Description("aspnet_get_lambda"));
+        Assert.Equal("Invokes ASP.NET Core GET /controller/{id}.", Description("aspnet_get_controller__id"));
+    }
+
+    [Fact]
+    public async Task Keeps_synthesized_descriptions_without_a_documentation_source()
+    {
+        await using var app = CreateApplication();
+        app.MapGet("/documented", DocumentedHandlers.Handle);
+        app.MapControllers();
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        var catalog = Register(app);
+
+        Assert.Equal("Invokes ASP.NET Core GET /documented.", catalog.Operations.Single(operation => operation.Name == "aspnet_get_documented").Description);
+        Assert.Equal("Invokes ASP.NET Core GET /controller.", catalog.Operations.Single(operation => operation.Name == "aspnet_get_controller").Description);
+        Assert.Empty(catalog.DocumentationDiagnostics);
+    }
     private static WebApplication CreateApplication()
     {
         var builder = WebApplication.CreateBuilder();
@@ -203,9 +241,21 @@ public sealed class ApiExplorerRegistrationTests
         return builder.Build();
     }
 
-    private static OperationCatalog Register(WebApplication app) => new OperationCatalogBuilder()
+    private static OperationCatalog Register(WebApplication app, Action<OperationCatalogBuilder>? configure = null)
+    {
+        var builder = new OperationCatalogBuilder();
+        configure?.Invoke(builder);
+        return builder
         .AddFromApiExplorer(app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>(), app.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>(), app.Services)
         .Build();
+    }
+
+    private sealed class HandlerDocumentationSource(params System.Reflection.MethodInfo[] documented) : IOperationDocumentationSource
+    {
+        public OperationDocumentation? GetDocumentation(System.Reflection.MethodInfo method) => documented.Contains(method)
+            ? new OperationDocumentation($"Documented: {method.Name}.", null, new Dictionary<string, string>(), null)
+            : null;
+    }
 
     private sealed record Payload(string Value);
 }
@@ -218,4 +268,10 @@ public sealed class ControllerEndpoints : ControllerBase
 
     [HttpGet("controller/{id}")]
     public IActionResult GetById(string id) => Ok(new { id });
+}
+public static class DocumentedHandlers
+{
+    public static IResult Handle() => Results.Ok();
+
+    public static IResult HandleHidden() => Results.Ok();
 }

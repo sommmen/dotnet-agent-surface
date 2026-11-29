@@ -345,18 +345,26 @@ required argument. Behavior:
 
 ### 8. Satellites
 
-Each satellite gets the same seam, in priority order after any explicitly
-supplied text:
+Satellites cannot pass their synthesized text to `OperationCatalogBuilder.Add(name, description, ...)`, because that
+description is explicit and never consults the documentation source. Core therefore offers description-less
+overloads, `Add(name, delegate, configure)` and `AddMethod(method, name, configure)`, which resolve through the
+builder's source. `OperationRegistrationOptions.DocumentationMethod` names the documented member (default: the
+registered method itself) and `OperationRegistrationOptions.FallbackDescription` carries the synthesized text. The
+precedence is explicit text, then `<summary>`, then the fallback, then empty plus a diagnostic. A builder without
+`UseDocumentation`/`UseXmlDocumentation` yields exactly the fallback, so output is unchanged.
 
-- **ASP.NET Core** — controller actions and Minimal API handlers have
-  `MethodInfo`s, so their `<summary>` replaces
-  `"Invokes ASP.NET Core GET /orders/{id}."`. This is the direct analogue of the
-  OpenAPI behavior and the most visible win.
-- **Hangfire** — class-based job discovery (`AddHangfireJobTypes(...)`) resolves
-  the job method's `<summary>`; storage-discovered recurring jobs have no
-  `MethodInfo` and keep their synthesized text.
-- **MCP-native** — `DescriptionAttribute` remains the explicit source and keeps
-  winning; `<summary>` fills the gap when it is absent.
+- **ASP.NET Core** — controller actions (`ControllerActionDescriptor.MethodInfo`) and Minimal API handlers (the
+  `MethodInfo` in endpoint metadata) supply the `<summary>` that replaces
+  `"Invokes ASP.NET Core GET /orders/{id}."`. Lambdas and compiler-generated handlers have no XML entry, so they keep
+  the synthesized text.
+- **Hangfire** — class-based discovery (`RegisterJobs`, `RegisterAllOptionsJobs`, `RegisterAttributeJobs`,
+  `AddHangfireJobTypes`) resolves the `<summary>` of the job's execution method. The class summary is deliberately not
+  a secondary fallback: the operation enqueues that method, and a second source would make the text depend on which
+  member happens to be documented. Text assigned in `Enrich` stays explicit and wins. Storage-discovered recurring
+  jobs, job-status and workflow-test operations have no job method behind the operation and keep their synthesized
+  text.
+- **MCP-native** — `DescriptionAttribute` remains the explicit source and keeps winning; `<summary>` fills the gap
+  when it is absent, ahead of the `Title` and tool-name fallbacks.
 
 ## Alternative considered: source generator
 
@@ -425,7 +433,7 @@ Skill-command warning/report integration remains planned.
 
 **Phase 3 — Satellites, then the optional source generator.**
 ASP.NET Core, Hangfire class-based jobs, and MCP-native ingestion consume the
-seam. Afterwards, evaluate a source-generated documentation source for
+seam (implemented). Afterwards, evaluate a source-generated documentation source for
 trimmed/AOT hosts.
 
 ## Testing strategy

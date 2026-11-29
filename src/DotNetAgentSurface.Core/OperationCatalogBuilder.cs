@@ -48,7 +48,8 @@ public sealed class OperationCatalogBuilder
     /// invokes <c>operation.Method.Invoke(target, arguments)</c> unchanged). The delegate's bound target, when
     /// present, is retained and invoked directly; otherwise static delegates need no service resolution and
     /// unbound instance methods are resolved from the invoker's <see cref="IServiceProvider"/>, exactly like
-    /// attribute discovery.
+    /// attribute discovery. The supplied <paramref name="description"/> is explicit text and is never replaced
+    /// by XML documentation.
     /// </summary>
     public OperationCatalogBuilder Add(
         string name,
@@ -60,32 +61,32 @@ public sealed class OperationCatalogBuilder
         Guard.ThrowIfNullOrWhiteSpace(description);
         Guard.ThrowIfNull(implementation);
 
-        var options = new OperationRegistrationOptions();
-        configure?.Invoke(options);
+        return AddCore(implementation.Method, implementation.Target, name, description, configure);
+    }
 
-        var attribute = new AgentOperationAttribute(name, description)
-        {
-            Category = options.Category,
-            SafetyLevel = options.SafetyLevel,
-            Examples = [.. options.Examples],
-            Aliases = [.. options.Aliases],
-            IsIdempotent = options.IsIdempotent,
-            Surfaces = options.Surfaces
-        };
+    /// <summary>
+    /// Registers an operation from a delegate whose description is resolved through the builder's documentation
+    /// source (see <see cref="UseDocumentation"/>) instead of being supplied explicitly: the <c>&lt;summary&gt;</c> of
+    /// <see cref="OperationRegistrationOptions.DocumentationMethod"/> (default: the delegate's own method), then
+    /// <see cref="OperationRegistrationOptions.FallbackDescription"/>, then an empty description that surfaces as an
+    /// <see cref="OperationCatalog.DocumentationDiagnostics"/> entry. Otherwise identical to
+    /// <see cref="Add(string, string, Delegate, Action{OperationRegistrationOptions}?)"/>.
+    /// </summary>
+    public OperationCatalogBuilder Add(
+        string name,
+        Delegate implementation,
+        Action<OperationRegistrationOptions>? configure = null)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(name);
+        Guard.ThrowIfNull(implementation);
 
-        _operations.Add(new OperationDescriptor(
-            implementation.Method,
-            attribute,
-            implementation.Target,
-            options.PolicyMetadata,
-            options.InvocationPolicies,
-            hints: new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld)));
-        return this;
+        return AddCore(implementation.Method, implementation.Target, name, null, configure);
     }
 
     /// <summary>
     /// Registers an operation from a method without binding a target. Instance methods are invoked on a service of the
     /// declaring type that the <see cref="OperationInvoker"/> resolves from the (request-scoped) service provider for each call.
+    /// The supplied <paramref name="description"/> is explicit text and is never replaced by XML documentation.
     /// </summary>
     public OperationCatalogBuilder AddMethod(
         MethodInfo method,
@@ -97,10 +98,35 @@ public sealed class OperationCatalogBuilder
         Guard.ThrowIfNullOrWhiteSpace(name);
         Guard.ThrowIfNullOrWhiteSpace(description);
 
+        return AddCore(method, null, name, description, configure);
+    }
+
+    /// <summary>
+    /// Registers an operation from a method without binding a target, resolving its description through the builder's
+    /// documentation source exactly like <see cref="Add(string, Delegate, Action{OperationRegistrationOptions}?)"/>.
+    /// </summary>
+    public OperationCatalogBuilder AddMethod(
+        MethodInfo method,
+        string name,
+        Action<OperationRegistrationOptions>? configure = null)
+    {
+        Guard.ThrowIfNull(method);
+        Guard.ThrowIfNullOrWhiteSpace(name);
+
+        return AddCore(method, null, name, null, configure);
+    }
+
+    private OperationCatalogBuilder AddCore(
+        MethodInfo method,
+        object? target,
+        string name,
+        string? explicitDescription,
+        Action<OperationRegistrationOptions>? configure)
+    {
         var options = new OperationRegistrationOptions();
         configure?.Invoke(options);
 
-        var attribute = new AgentOperationAttribute(name, description)
+        var attribute = new AgentOperationAttribute(name, explicitDescription)
         {
             Category = options.Category,
             SafetyLevel = options.SafetyLevel,
@@ -113,10 +139,14 @@ public sealed class OperationCatalogBuilder
         _operations.Add(new OperationDescriptor(
             method,
             attribute,
-            null,
+            target,
             options.PolicyMetadata,
             options.InvocationPolicies,
-            hints: new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld)));
+            _documentation,
+            _documentationOptions,
+            new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld),
+            options.DocumentationMethod,
+            explicitDescription is null ? options.FallbackDescription : null));
         return this;
     }
 
@@ -128,7 +158,7 @@ public sealed class OperationCatalogBuilder
 }
 
 /// <summary>
-/// Fluent configuration surface for <see cref="OperationCatalogBuilder.Add"/>, mirroring the optional
+/// Fluent configuration surface for <see cref="OperationCatalogBuilder.Add(string, string, Delegate, Action{OperationRegistrationOptions}?)"/>, mirroring the optional
 /// properties available on <see cref="AgentOperationAttribute"/>.
 /// </summary>
 public sealed class OperationRegistrationOptions
@@ -162,6 +192,20 @@ public sealed class OperationRegistrationOptions
 
     /// <summary>Open-world hint. Not advertised when <see langword="null"/>.</summary>
     public bool? OpenWorld { get; set; }
+
+    /// <summary>
+    /// Method whose XML documentation supplies the description of registrations made without an explicit one. Defaults to
+    /// the registered method itself; set it when that method is only a wrapper (for example a generated endpoint invoker)
+    /// and the documented member is another one. Ignored when a description is passed explicitly.
+    /// </summary>
+    public MethodInfo? DocumentationMethod { get; set; }
+
+    /// <summary>
+    /// Description used when a registration made without an explicit one has no XML <c>&lt;summary&gt;</c>.
+    /// Ignored when a description is passed explicitly.
+    /// </summary>
+    public string? FallbackDescription { get; set; }
+
     /// <summary>Mirrors <see cref="AgentOperationAttribute.Surfaces"/>: the adapter surfaces the operation is exposed on. Defaults to <see cref="AgentSurfaces.All"/>.</summary>
     public AgentSurfaces Surfaces { get; set; } = AgentSurfaces.All;
 

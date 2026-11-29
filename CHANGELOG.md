@@ -41,6 +41,14 @@ versioning and removals go through a deprecation cycle.
 - README gains a *Descriptions from XML comments* section: the `GenerateDocumentationFile` requirement, `CS1591` guidance, per-host opt-in (`UseXmlDocumentation()`) and the single-file, trimming/AOT and container caveats; `core-catalog.md` and `skill-generation.md` describe the description resolution order.
 - The `Samples.Mcp` and `Samples.AspNetCore` hosts now call `UseXmlDocumentation()` so the description-free `TaskTrackerService` operations keep their text; the committed `Samples.Cli` skill snapshot is regenerated (its `schemas.json` was stale) and guarded by a test.
 
+### Added (XML documentation summaries in the satellites, #119, #120, #121)
+
+- **Core seam.** `OperationCatalogBuilder.Add(name, delegate, configure)` and `AddMethod(method, name, configure)` register an operation without an explicit description. It resolves through the builder's documentation source (`UseDocumentation` / `UseXmlDocumentation`): the `<summary>` of `OperationRegistrationOptions.DocumentationMethod` (default: the registered method), then `OperationRegistrationOptions.FallbackDescription`, then an empty description with a `DocumentationDiagnostics` entry (a failure under `RequireDescription`). The overloads that take a description are unchanged and still treat it as explicit text.
+- **ASP.NET Core (#119).** `AddFromApiExplorer` uses the `<summary>` of the controller action (`ControllerActionDescriptor.MethodInfo`) or of the Minimal API handler method for the operation description. Lambdas and undocumented handlers keep `Invokes ASP.NET Core {method} /{route}.`.
+- **Hangfire (#120).** `RegisterJobs`, `RegisterAllOptionsJobs`, `RegisterAttributeJobs` and `AddHangfireJobTypes` use the `<summary>` of the job's execution method; the job class summary is not consulted. Text assigned through `Enrich` (`Description`) stays explicit and wins. Recurring-job and job-status operations are unchanged, and so are workflow-test operations.
+- **MCP-native import (#121).** `AddMcpServerTools` uses the tool method's `<summary>` when it has no `[Description]`, before falling back to the tool `Title` and then the tool name.
+- Hosts that do not call `UseDocumentation` / `UseXmlDocumentation` get byte-for-byte unchanged descriptions.
+
 ### Fixed (argument routing, dotnet-efcore-mcp#180)
 
 - **Breaking change (behaviour):** with `DefaultSurface = Mcp`, an unknown verb (`verison`) or an unrecognised flag (`--foo`, `-x`) used to start the MCP server. It now prints the usage to stderr and exits 2. Configuration-style arguments (`--Key=Value`, `--Key value`, `/Key=Value`, `Key=Value`) and no arguments still start the server. Migration: a launcher that passes extra non-configuration arguments to the server must stop passing them.

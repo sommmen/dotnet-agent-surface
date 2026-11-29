@@ -87,6 +87,42 @@ public sealed class McpToolImportTests
         Assert.Equal("XML other", operation.Parameters.Single(parameter => parameter.Name == "other").Description);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tool_description_prefers_description_attribute_then_xml_summary_then_title_then_name(bool resolveTargetsFromServices)
+    {
+        var catalog = new OperationCatalogBuilder()
+            .UseDocumentation(new StubDocumentationSource())
+            .AddMcpServerTools(
+                typeof(DescribedTools).Assembly,
+                _ => new DescribedTools(),
+                options =>
+                {
+                    options.Include = method => method.DeclaringType == typeof(DescribedTools);
+                    options.ResolveTargetsFromServices = resolveTargetsFromServices;
+                })
+            .Build();
+
+        string Description(string name) => catalog.Operations.Single(operation => operation.Name == name).Description;
+        Assert.Equal("Attribute wins", Description("with_attribute"));
+        Assert.Equal("Summary", Description("without_attribute"));
+        Assert.Equal("Summary", Description("with_title"));
+
+        var withoutDocumentation = new OperationCatalogBuilder()
+            .AddMcpServerTools(
+                typeof(DescribedTools).Assembly,
+                _ => new DescribedTools(),
+                options =>
+                {
+                    options.Include = method => method.DeclaringType == typeof(DescribedTools);
+                    options.ResolveTargetsFromServices = resolveTargetsFromServices;
+                })
+            .Build();
+        Assert.Equal("Attribute wins", withoutDocumentation.Operations.Single(operation => operation.Name == "with_attribute").Description);
+        Assert.Equal("without_attribute", withoutDocumentation.Operations.Single(operation => operation.Name == "without_attribute").Description);
+        Assert.Equal("Titled", withoutDocumentation.Operations.Single(operation => operation.Name == "with_title").Description);
+    }
     [Fact]
     public async Task Invoker_returns_failure_instead_of_throwing_when_no_confirmation_policy_is_registered()
     {
@@ -183,6 +219,19 @@ public sealed class McpToolImportTests
 
         [McpServerTool(Name = "peek", Destructive = false, ReadOnly = true), Description("Peek")]
         public string Peek() => "peek";
+    }
+
+    [McpServerToolType]
+    private sealed class DescribedTools
+    {
+        [McpServerTool(Name = "with_attribute"), Description("Attribute wins")]
+        public string WithAttribute() => "a";
+
+        [McpServerTool(Name = "without_attribute")]
+        public string WithoutAttribute() => "b";
+
+        [McpServerTool(Name = "with_title", Title = "Titled")]
+        public string WithTitle() => "c";
     }
 
     private sealed class DocumentedOperations

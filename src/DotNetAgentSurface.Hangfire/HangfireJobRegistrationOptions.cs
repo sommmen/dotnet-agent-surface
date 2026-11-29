@@ -41,16 +41,34 @@ public sealed class HangfireJobRegistrationOptions
 /// <summary>Mutable operation metadata supplied to job registration enrichment.</summary>
 public sealed class HangfireJobRegistrationMetadata
 {
+    private string _description;
+
     internal HangfireJobRegistrationMetadata(string name, string description, string? category, AgentSafetyLevel safetyLevel)
     {
         Name = name;
-        Description = description;
+        _description = description;
         Category = category;
         SafetyLevel = safetyLevel;
     }
 
     public string Name { get; set; }
-    public string Description { get; set; }
+
+    /// <summary>
+    /// Gets or sets the operation description. It starts as synthesized text; assigning it makes it explicit, so it wins over
+    /// the job method's XML <c>&lt;summary&gt;</c>, which otherwise replaces the synthesized text.
+    /// </summary>
+    public string Description
+    {
+        get => _description;
+        set
+        {
+            _description = value;
+            HasExplicitDescription = true;
+        }
+    }
+
+    internal bool HasExplicitDescription { get; private set; }
+
     public string? Category { get; set; }
     public AgentSafetyLevel SafetyLevel { get; set; }
     public IList<string> Aliases { get; } = new List<string>();

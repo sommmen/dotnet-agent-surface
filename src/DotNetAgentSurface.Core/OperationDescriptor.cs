@@ -13,13 +13,15 @@ public sealed class OperationDescriptor
         IReadOnlyList<IOperationInvocationPolicy>? invocationPolicies = null,
         IOperationDocumentationSource? documentationSource = null,
         OperationDocumentationOptions? documentationOptions = null,
-        OperationHints? hints = null)
+        OperationHints? hints = null,
+        MethodInfo? documentationMethod = null,
+        string? fallbackDescription = null)
     {
         Method = method;
         BoundTarget = boundTarget;
         Name = operation.Name;
-        var documentation = documentationSource?.GetDocumentation(method);
-        Description = ResolveDescription(operation.Description, documentation, documentationOptions);
+        var documentation = documentationSource?.GetDocumentation(documentationMethod ?? method);
+        Description = ResolveDescription(operation.Description, documentation, documentationOptions, fallbackDescription);
         Category = operation.Category;
         SafetyLevel = operation.SafetyLevel;
         Examples = Array.AsReadOnly(operation.Examples);
@@ -51,7 +53,7 @@ public sealed class OperationDescriptor
         return documentation?.Parameters.TryGetValue(paramName, out var description) == true ? description : null;
     }
 
-    private static string ResolveDescription(string? explicitDescription, OperationDocumentation? documentation, OperationDocumentationOptions? options)
+    private static string ResolveDescription(string? explicitDescription, OperationDocumentation? documentation, OperationDocumentationOptions? options, string? fallbackDescription)
     {
         if (explicitDescription is not null)
         {
@@ -65,7 +67,12 @@ public sealed class OperationDescriptor
             return string.IsNullOrWhiteSpace(summary) ? remarks! : summary + " " + remarks;
         }
 
-        return summary ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(summary))
+        {
+            return summary!;
+        }
+
+        return string.IsNullOrWhiteSpace(fallbackDescription) ? string.Empty : fallbackDescription!;
     }
 
     public string Name { get; }

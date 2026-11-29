@@ -186,7 +186,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
                 .MakeGenericMethod(optionsType)
                 .Invoke(null, new object[] { backgroundJobClient, jobType, method })!;
 
-            builder.Add(metadata.Name, metadata.Description, implementation, operation =>
+            AddJobOperation(builder, metadata, method, implementation, operation =>
             {
                 operation.Category = metadata.Category;
                 operation.SafetyLevel = metadata.SafetyLevel;
@@ -298,7 +298,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
                 ? (Delegate)CreateParameterlessEnqueueDelegate(backgroundJobClient, jobType, method)
                 : (Delegate)CreateEnqueueDelegateMethod.MakeGenericMethod(optionsType).Invoke(null, new object[] { backgroundJobClient, jobType, method })!;
 
-            builder.Add(metadata.Name, metadata.Description, implementation, operation =>
+            AddJobOperation(builder, metadata, method, implementation, operation =>
             {
                 operation.Category = metadata.Category;
                 operation.SafetyLevel = metadata.SafetyLevel;
@@ -418,7 +418,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
                 metadata.SafetyLevel = AgentSafetyLevel.Dangerous;
             }
 
-            builder.Add(metadata.Name, metadata.Description, implementationFactory(backgroundJobClient, jobType, method), operation =>
+            AddJobOperation(builder, metadata, method, implementationFactory(backgroundJobClient, jobType, method), operation =>
             {
                 operation.Category = metadata.Category;
                 operation.SafetyLevel = metadata.SafetyLevel;
@@ -430,6 +430,27 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
         }
 
         return builder;
+    }
+
+    private static void AddJobOperation(
+        OperationCatalogBuilder builder,
+        HangfireJobRegistrationMetadata metadata,
+        MethodInfo jobMethod,
+        Delegate implementation,
+        Action<OperationRegistrationOptions> configure)
+    {
+        if (metadata.HasExplicitDescription)
+        {
+            builder.Add(metadata.Name, metadata.Description, implementation, configure);
+            return;
+        }
+
+        builder.Add(metadata.Name, implementation, operation =>
+        {
+            configure(operation);
+            operation.DocumentationMethod = jobMethod;
+            operation.FallbackDescription = metadata.Description;
+        });
     }
 
     private static MethodInfo? SelectMethod(Type jobType, Type jobBaseType, HangfireJobRegistrationOptions options)

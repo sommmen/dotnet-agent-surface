@@ -588,6 +588,55 @@ public sealed class HangfireJobRegistrationCatalogBuilderExtensionsTests
         public Task ExecuteAsync(ref AttributeOptions options, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
+    [Fact]
+    public void RegisterJobs_uses_the_job_method_summary_unless_enrichment_sets_a_description()
+    {
+        var source = new JobMethodDocumentationSource(typeof(CleanupJob).GetMethod(nameof(CleanupJob.ExecuteAsync))!);
+        var catalog = new OperationCatalogBuilder()
+            .UseDocumentation(source)
+            .RegisterJobs<DiscoveredJobBase>(new RecordingBackgroundJobClient(), [typeof(CleanupJob).Assembly], options =>
+                options.Enrich = (type, metadata) =>
+                {
+                    if (type == typeof(ExcludedJob))
+                    {
+                        metadata.Description = "Explicit.";
+                    }
+                })
+            .Build();
+
+        string Description(string name) => catalog.Operations.Single(operation => operation.Name == name).Description;
+        Assert.Equal("Summary of ExecuteAsync.", Description("cleanup-job"));
+        Assert.Equal("Explicit.", Description("excluded-job"));
+    }
+
+    [Fact]
+    public void Registered_jobs_keep_the_synthesized_description_without_a_documentation_source_or_summary()
+    {
+        var client = new RecordingBackgroundJobClient();
+        var plain = new OperationCatalogBuilder().RegisterJobs<DiscoveredJobBase>(client, [typeof(CleanupJob).Assembly]).Build();
+        var undocumented = new OperationCatalogBuilder()
+            .UseDocumentation(new JobMethodDocumentationSource())
+            .RegisterAttributeJobs(client, [typeof(AttributeMarkedForeignJob).Assembly], options => options.Exclude = type => type != typeof(AttributeMarkedForeignJob))
+            .Build();
+        var documentedAttributeJob = new OperationCatalogBuilder()
+            .UseDocumentation(new JobMethodDocumentationSource(typeof(AttributeMarkedForeignJob).GetMethod(nameof(AttributeMarkedForeignJob.ExecuteAsync))!))
+            .RegisterAttributeJobs(client, [typeof(AttributeMarkedForeignJob).Assembly], options => options.Exclude = type => type != typeof(AttributeMarkedForeignJob))
+            .Build();
+
+        Assert.Equal(
+            $"Enqueues a single execution of {typeof(CleanupJob).FullName}.",
+            plain.Operations.Single(operation => operation.Name == "cleanup-job").Description);
+        Assert.StartsWith("Enqueues a single execution of ", Assert.Single(undocumented.Operations).Description);
+        Assert.Empty(undocumented.DocumentationDiagnostics);
+        Assert.Equal("Summary of ExecuteAsync.", Assert.Single(documentedAttributeJob.Operations).Description);
+    }
+
+    private sealed class JobMethodDocumentationSource(params MethodInfo[] documented) : IOperationDocumentationSource
+    {
+        public OperationDocumentation? GetDocumentation(MethodInfo method) => documented.Contains(method)
+            ? new OperationDocumentation($"Summary of {method.Name}.", null, new Dictionary<string, string>(), null)
+            : null;
+    }
     private sealed class RecordingBackgroundJobClient : IBackgroundJobClient
     {
         public List<(Job Job, IState State)> CreatedJobs { get; } = [];

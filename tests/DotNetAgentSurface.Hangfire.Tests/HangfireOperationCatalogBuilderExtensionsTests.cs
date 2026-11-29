@@ -330,6 +330,51 @@ public sealed class HangfireOperationCatalogBuilderExtensionsTests
         }
     }
 
+    [Fact]
+    public void AddHangfireJobTypes_uses_the_job_method_summary_with_explicit_enrichment_winning()
+    {
+        var method = typeof(ParameterlessDiscoveredJob).GetMethod(nameof(ParameterlessDiscoveredJob.Execute))!;
+        OperationCatalog Build(bool explicitDescription) => new OperationCatalogBuilder()
+            .UseDocumentation(new JobMethodDocumentationSource(false, method))
+            .AddHangfireJobTypes(
+                new RecordingBackgroundJobClient(),
+                [typeof(ParameterlessDiscoveredJob).Assembly],
+                type => typeof(IParameterlessDiscoveredJob).IsAssignableFrom(type),
+                type => type.GetMethod(nameof(ParameterlessDiscoveredJob.Execute))!,
+                configure: options => options.Enrich = (_, registration) =>
+                {
+                    if (explicitDescription)
+                    {
+                        registration.Description = "Explicit.";
+                    }
+                })
+            .Build();
+
+        Assert.Equal("Summary of Execute.", Assert.Single(Build(explicitDescription: false).Operations).Description);
+        Assert.Equal("Explicit.", Assert.Single(Build(explicitDescription: true).Operations).Description);
+    }
+
+    [Fact]
+    public void AddHangfireRecurringOperations_keeps_synthesized_text_when_a_documentation_source_is_configured()
+    {
+        using var storage = new InMemoryStorage();
+        var withSource = new OperationCatalogBuilder()
+            .UseDocumentation(new JobMethodDocumentationSource(documentEverything: true))
+            .AddHangfireRecurringOperations(storage, new RecurringJobManager(storage))
+            .Build();
+        var without = new OperationCatalogBuilder()
+            .AddHangfireRecurringOperations(storage, new RecurringJobManager(storage))
+            .Build();
+
+        Assert.Equal(without.Operations.Select(operation => operation.Description), withSource.Operations.Select(operation => operation.Description));
+    }
+
+    private sealed class JobMethodDocumentationSource(bool documentEverything = false, params System.Reflection.MethodInfo[] documented) : IOperationDocumentationSource
+    {
+        public OperationDocumentation? GetDocumentation(System.Reflection.MethodInfo method) => documentEverything || documented.Contains(method)
+            ? new OperationDocumentation($"Summary of {method.Name}.", null, new Dictionary<string, string>(), null)
+            : null;
+    }
     private sealed class RecordingBackgroundJobClient : IBackgroundJobClient
     {
         public List<(Job Job, IState State)> CreatedJobs { get; } = [];

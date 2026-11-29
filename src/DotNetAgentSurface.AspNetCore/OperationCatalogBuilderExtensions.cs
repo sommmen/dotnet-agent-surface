@@ -78,10 +78,13 @@ public static class OperationCatalogBuilderExtensions
             var name = CreateUniqueName(description.HttpMethod, description.RelativePath, names);
             var metadata = description.ActionDescriptor.EndpointMetadata.Concat(endpoint.Metadata).ToArray();
             var invocation = new ApiEndpointInvocation(endpoint, description.HttpMethod, applicationServices);
-            builder.Add(name, $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.",
+            var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
+            builder.Add(name,
                 invocation.CreateDelegate(description.ParameterDescriptions),
                 options =>
                 {
+                    options.DocumentationMethod = handler;
+                    options.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
                     options.Category = "aspnetcore";
                     options.PolicyMetadata.AddRange(metadata);
                     options.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
@@ -108,9 +111,12 @@ public static class OperationCatalogBuilderExtensions
                 }
 
                 var invocation = new ApiEndpointInvocation(endpoint, httpMethod, applicationServices);
-                builder.Add(CreateUniqueName(httpMethod, path, names), $"Invokes ASP.NET Core {httpMethod} /{path}.",
+                var handler = ResolveHandlerMethod(null, endpoint);
+                builder.Add(CreateUniqueName(httpMethod, path, names),
                     invocation.CreateDelegate([]), options =>
                     {
+                        options.DocumentationMethod = handler;
+                        options.FallbackDescription = $"Invokes ASP.NET Core {httpMethod} /{path}.";
                         options.Category = "aspnetcore";
                         options.PolicyMetadata.AddRange(endpoint.Metadata);
                         options.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
@@ -120,6 +126,9 @@ public static class OperationCatalogBuilderExtensions
 
         return builder;
     }
+
+    private static MethodInfo? ResolveHandlerMethod(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor? action, RouteEndpoint endpoint)
+        => (action as Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor)?.MethodInfo ?? endpoint.Metadata.GetMetadata<MethodInfo>();
 
     private static RouteEndpoint? FindEndpoint(ApiDescription description, IEnumerable<RouteEndpoint> endpoints)
     {

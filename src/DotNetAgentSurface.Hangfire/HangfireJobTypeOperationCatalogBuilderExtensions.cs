@@ -100,17 +100,29 @@ public static class HangfireJobTypeOperationCatalogBuilderExtensions
                 throw new InvalidOperationException($"Metadata enrichment produced an empty operation name for '{jobType.FullName}'.");
             }
 
-            builder.Add(
-                registeredOperationName,
-                registration.Description ?? $"Enqueues a background execution of '{jobType.FullName}.{method.Name}'.",
-                (Func<string>)(() => backgroundJobClient.Create(job, new EnqueuedState())),
-                operation =>
+            var synthesizedDescription = $"Enqueues a background execution of '{jobType.FullName}.{method.Name}'.";
+            void Configure(OperationRegistrationOptions operation)
+            {
+                operation.Category = registration.Category ?? options.Category;
+                operation.SafetyLevel = registration.SafetyLevel ?? options.SafetyLevel;
+                operation.Aliases.AddRange(registration.Aliases);
+                operation.Examples.AddRange(registration.Examples);
+            }
+
+            var implementation = (Func<string>)(() => backgroundJobClient.Create(job, new EnqueuedState()));
+            if (registration.Description is not null)
+            {
+                builder.Add(registeredOperationName, registration.Description, implementation, Configure);
+            }
+            else
+            {
+                builder.Add(registeredOperationName, implementation, operation =>
                 {
-                    operation.Category = registration.Category ?? options.Category;
-                    operation.SafetyLevel = registration.SafetyLevel ?? options.SafetyLevel;
-                    operation.Aliases.AddRange(registration.Aliases);
-                    operation.Examples.AddRange(registration.Examples);
+                    Configure(operation);
+                    operation.DocumentationMethod = method;
+                    operation.FallbackDescription = synthesizedDescription;
                 });
+            }
 
             options.DiscoveryReports.Add(new HangfireJobDiscoveryReport(
                 jobType.Assembly,

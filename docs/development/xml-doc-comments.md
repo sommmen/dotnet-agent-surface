@@ -384,9 +384,26 @@ It is not the right *first* step:
 
 The two are complementary, and the `IOperationDocumentationSource` seam is
 designed so a generated source can be registered ahead of the file reader with
-no change to the catalog, the descriptor, or any surface. The generator is
-therefore planned as phase 3, folded into the existing
-[explicit-metadata registration and source generation work item](testing-and-open-decisions.md#explicit-metadata-registration-and-source-generation--work-item).
+no change to the catalog, the descriptor, or any surface.
+
+**Evaluation outcome (issue #122): no-go as a standalone deliverable now; go
+later, as one output of the explicit-metadata source generator.** The full
+evaluation, with spike evidence, design sketch, packaging, keying, registration,
+AOT/trim implications and effort, is in
+[source-generated documentation source evaluation](xml-doc-source-generator-evaluation.md).
+In short:
+
+- Descriptions are not what blocks trimming or Native AOT today: discovery and
+  invocation are reflection-based and `src/` carries no trim or AOT annotations,
+  so an AOT-safe documentation table alone gives a host nothing.
+- A generated table is keyed by the documentation comment ID, composed ahead of
+  the file reader (`CompositeOperationDocumentationSource(generated, xml)`), and
+  needs a separate `netstandard2.0` analyzer package; estimated at 8 to 12
+  person-days.
+- Prerequisite found by the spike: `DocumentationCommentId.Get` does not match
+  the compiler's IDs for constructed generic types (`` List`1{T} `` vs
+  `List{T}`), so operations with such parameters resolve no XML documentation
+  today. Fixing that comes before any generated table.
 
 ## Rollout phases
 

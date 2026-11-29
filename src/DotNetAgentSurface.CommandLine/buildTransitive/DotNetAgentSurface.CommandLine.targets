@@ -1,22 +1,13 @@
 <Project>
 
-  <!--
-    Opt-in skill reference check/generate after build for executable hosts that wire up SkillGeneratorCommand
-    (directly or through DotNetAgentSurface.Hosting). Nothing runs unless a property below is set to true:
-
-      AgentSurfaceSkillCheck=true     fails the build when the committed skill reference is missing or stale
-      AgentSurfaceSkillGenerate=true  regenerates the skill reference when it is stale (wins over Check)
-
-    AgentSurfaceSkillOutputDirectory   skill directory, default <project dir>/skill
-    AgentSurfaceSkillCommandPrefix     verb path in front of generate/check, e.g. "skill" for a DotNetAgentSurface.Hosting host
-    AgentSurfaceSkillArguments         extra arguments appended to the command
-  -->
+  <!-- Opt-in: set AgentSurfaceSkillCheck or AgentSurfaceSkillGenerate to true; runs once per build, on the first target framework. -->
   <PropertyGroup>
     <AgentSurfaceSkillCheck Condition="'$(AgentSurfaceSkillCheck)' == ''">false</AgentSurfaceSkillCheck>
     <AgentSurfaceSkillGenerate Condition="'$(AgentSurfaceSkillGenerate)' == ''">false</AgentSurfaceSkillGenerate>
     <AgentSurfaceSkillOutputDirectory Condition="'$(AgentSurfaceSkillOutputDirectory)' == ''">$(MSBuildProjectDirectory)/skill</AgentSurfaceSkillOutputDirectory>
     <AgentSurfaceSkillCommandPrefix Condition="'$(AgentSurfaceSkillCommandPrefix)' == ''"></AgentSurfaceSkillCommandPrefix>
     <AgentSurfaceSkillArguments Condition="'$(AgentSurfaceSkillArguments)' == ''"></AgentSurfaceSkillArguments>
+    <_AgentSurfaceSkillFirstTargetFramework Condition="'$(TargetFrameworks)' != ''">$([System.String]::Copy('$(TargetFrameworks)').Split(';')[0].Trim())</_AgentSurfaceSkillFirstTargetFramework>
   </PropertyGroup>
 
   <Target Name="_AgentSurfaceSkillResolveHost" Condition="'$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe'">
@@ -32,7 +23,7 @@
   <Target Name="AgentSurfaceSkillCheck"
           AfterTargets="Build"
           DependsOnTargets="_AgentSurfaceSkillResolveHost"
-          Condition="'$(AgentSurfaceSkillCheck)' == 'true' AND '$(AgentSurfaceSkillGenerate)' != 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe'">
+          Condition="'$(AgentSurfaceSkillCheck)' == 'true' AND '$(AgentSurfaceSkillGenerate)' != 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe' AND '$(IsCrossTargetingBuild)' != 'true' AND ('$(_AgentSurfaceSkillFirstTargetFramework)' == '' OR '$(_AgentSurfaceSkillFirstTargetFramework)' == '$(TargetFramework)')">
     <Exec Command="$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)check --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
@@ -40,7 +31,7 @@
   <Target Name="AgentSurfaceSkillGenerate"
           AfterTargets="Build"
           DependsOnTargets="_AgentSurfaceSkillResolveHost"
-          Condition="'$(AgentSurfaceSkillGenerate)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe'">
+          Condition="'$(AgentSurfaceSkillGenerate)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe' AND '$(IsCrossTargetingBuild)' != 'true' AND ('$(_AgentSurfaceSkillFirstTargetFramework)' == '' OR '$(_AgentSurfaceSkillFirstTargetFramework)' == '$(TargetFramework)')">
     <Exec Command="$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)generate --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>

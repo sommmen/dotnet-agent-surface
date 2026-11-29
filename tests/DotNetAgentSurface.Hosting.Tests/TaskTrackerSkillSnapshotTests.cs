@@ -24,7 +24,19 @@ public sealed class TaskTrackerSkillSnapshotTests
             })!;
             var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
             var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+            try
+            {
+                await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                    await Task.WhenAll(stdout, stderr).ContinueWith(_ => { }, TaskScheduler.Default);
+                }
+            }
             Assert.True(process.ExitCode == 0, await stdout + await stderr);
 
             var expected = RelativeFiles(snapshotPath);
@@ -69,7 +81,8 @@ public sealed class TaskTrackerSkillSnapshotTests
     private static string[] Descriptions(string json)
     {
         var found = new List<string>();
-        Collect(System.Text.Json.JsonDocument.Parse(json).RootElement, string.Empty, found);
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        Collect(document.RootElement, string.Empty, found);
         return [.. found];
     }
 

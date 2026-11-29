@@ -136,17 +136,18 @@ public sealed class OperationCatalogBuilder
             Surfaces = options.Surfaces
         };
 
+        var resolvesFromDocumentation = explicitDescription is null;
         _operations.Add(new OperationDescriptor(
             method,
             attribute,
             target,
             options.PolicyMetadata,
             options.InvocationPolicies,
-            _documentation,
-            _documentationOptions,
+            resolvesFromDocumentation ? _documentation : null,
+            resolvesFromDocumentation ? _documentationOptions : null,
             new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld),
-            options.DocumentationMethod,
-            explicitDescription is null ? options.FallbackDescription : null));
+            resolvesFromDocumentation ? options.DocumentationMethod : null,
+            resolvesFromDocumentation ? options.FallbackDescription : null));
         return this;
     }
 

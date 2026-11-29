@@ -128,6 +128,7 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
 
         Assert.Equal(120, catalog.Operations.Count);
         Assert.All(catalog.Operations, operation => Assert.StartsWith("Operation ", operation.Description, StringComparison.Ordinal));
+        Assert.All(catalog.Operations, operation => Assert.Equal(includeRemarks, operation.Description.Contains("Remarks for operation ", StringComparison.Ordinal)));
 
         var skill = File.ReadAllText(Path.Combine(_outputDirectory, "SKILL.md"));
         var lineCount = skill.TrimEnd('\r', '\n').Split('\n').Length;

@@ -62,7 +62,7 @@ dependency versions (`dotnet test DotNetAgentSurface.slnx -p:UseLowestSupportedD
 floors live in `Directory.Packages.props`), and `dotnet pack`, which validates the public API against
 the latest published preview (`PackageValidationBaselineVersion` in `src/Directory.Build.props`; record
 intentional breaks with `-p:ApiCompatGenerateSuppressionFile=true`). A terminal `ci` job rolls both
-jobs up into the single check the branch ruleset should require. CI installs the SDK pinned in
+jobs up into the single check the branch ruleset requires (`ci`). CI installs the SDK pinned in
 `global.json`. See [`.github/workflows`](.github/workflows) for the current workflows.
 
 ## Design documentation

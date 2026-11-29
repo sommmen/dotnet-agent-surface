@@ -136,8 +136,10 @@ MSBuild property, writes normal doc comments, and the tooling picks them up.**
 
 ## Consumer requirements
 
-The plan must document, in `README.md` and the sample hosts, that a consuming
-project needs:
+A consuming project needs the following. This is documented for consumers in the
+[README](../../README.md#descriptions-from-xml-comments), and the sample hosts
+(`Samples.Cli`, `Samples.CliAndMcp`, `Samples.Mcp`, `Samples.AspNetCore`) opt in through
+`UseXmlDocumentation()` or `XmlOperationDocumentationSource.ProbeAppBaseDirectory()`:
 
 ```xml
 <PropertyGroup>
@@ -154,7 +156,9 @@ alongside the DLL by default.
 
 This repository already sets both properties for every packable `src/` project
 in [`src/Directory.Build.props`](../../src/Directory.Build.props), so the
-framework's own operations and the samples work as soon as the feature lands.
+framework's own operations work out of the box. The samples enable `GenerateDocumentationFile` in
+[DotNetAgentSurface.Samples.TaskTracker.csproj](../../samples/DotNetAgentSurface.Samples.TaskTracker/DotNetAgentSurface.Samples.TaskTracker.csproj),
+whose `TaskTrackerService` carries no duplicated description strings.
 
 Deployment caveats that must be called out explicitly:
 
@@ -165,6 +169,8 @@ Deployment caveats that must be called out explicitly:
   keep the reflection metadata needed to resolve members; the compile-time
   strategy (phase 3) is the trim-safe answer.
 - **Containers** that copy only the published DLLs must also copy the `.xml`.
+- Once the file is enabled, undocumented public members raise `CS1591` (an error under
+  `TreatWarningsAsErrors`); suppress it as shown or document the members.
 - A host that never ships the `.xml` simply falls back to today's behavior.
 
 ## Design
@@ -395,8 +401,10 @@ documentation comment ID generation, text normalization, the name-only
 parameter tables, CLI option help, and MCP input-schema `description` fields
 (`OperationSchemaGenerator` emits per-property `description`), are implemented.
 `OperationCatalog.DocumentationDiagnostics` and `RequireDescription` strict mode
-are also available. Skill-command warning/report integration and the extended
-XML-sourced size-budget coverage remain planned.
+are also available. The extended XML-sourced size-budget coverage is implemented:
+`SkillReferenceGeneratorTests` generates a 120-operation XML-documented catalog
+with and without `IncludeRemarks` and asserts the same `SKILL.md` budget.
+Skill-command warning/report integration remains planned.
 
 **Phase 3 — Satellites, then the optional source generator.**
 ASP.NET Core, Hangfire class-based jobs, and MCP-native ingestion consume the

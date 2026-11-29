@@ -14,6 +14,6 @@ builder.Services
     .AddMcpServer(options => options.ServerInstructions =
         "Use the task tracker tools to list, create, and complete tasks instead of tracking them in free text.")
     .WithStdioServerTransport()
-    .WithOperations(catalog => catalog.AddFromType<TaskTrackerService>());
+    .WithOperations(catalog => catalog.UseXmlDocumentation().AddFromType<TaskTrackerService>());
 
 await builder.Build().RunAsync();

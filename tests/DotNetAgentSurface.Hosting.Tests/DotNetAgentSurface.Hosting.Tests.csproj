@@ -21,12 +21,21 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hosting\DotNetAgentSurface.Hosting.csproj" />
     <ProjectReference Include="..\..\samples\DotNetAgentSurface.Samples.CliAndMcp\DotNetAgentSurface.Samples.CliAndMcp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\samples\DotNetAgentSurface.Samples.Cli\DotNetAgentSurface.Samples.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>SampleHostPath</_Parameter1>
       <_Parameter2>$([MSBuild]::NormalizePath('$(ArtifactsPath)', 'bin', 'DotNetAgentSurface.Samples.CliAndMcp', '$(Configuration.ToLowerInvariant())', 'tasktracker.dll'))</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TaskTrackerCliPath</_Parameter1>
+      <_Parameter2>$([MSBuild]::NormalizePath('$(ArtifactsPath)', 'bin', 'DotNetAgentSurface.Samples.Cli', '$(Configuration.ToLowerInvariant())', 'tasktracker-cli.dll'))</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TaskTrackerSkillSnapshotPath</_Parameter1>
+      <_Parameter2>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'samples', 'DotNetAgentSurface.Samples.Cli', 'skill'))</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 

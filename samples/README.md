@@ -403,6 +403,6 @@ dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- count-l
 
 On Windows with the .NET Framework installed, `dotnet run` builds and launches
 `net472` executables directly. The build also produces a standalone
-`legacy-desktop-cli.exe` under `bin\Debug\net472\` that can be run without the
+`legacy-desktop-cli.exe` under `.a\bin\DotNetAgentSurface.Samples.LegacyDesktop\debug\` (the repository's artifacts output) that can be run without the
 `dotnet` host, or launched from a WinForms/WPF `net472`/`net48` host
 application the same way.

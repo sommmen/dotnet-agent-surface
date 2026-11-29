@@ -8,9 +8,8 @@ for how this fits with the rest of the project.
 
 ## Current state (v1)
 
-The initial generator (tracked as milestone "Skill generator" /
-"Explicit skill generator command" in [tracking.md](tracking.md), both
-Completed) writes three flat files into an output directory:
+The initial generator (milestones "Skill generator" and
+"Explicit skill generator command", both completed) writes three flat files into an output directory:
 
 ```text
 <output>/

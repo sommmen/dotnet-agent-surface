@@ -1,18 +1,29 @@
 # Renovate
 
-## Secrets
+## Authentication
 
-There are GitHub Actions secrets defined for the self-hosted Renovate run.
+Renovate needs a token that is **not** `GITHUB_TOKEN`: only another identity
+lets Renovate-triggered changes start the workflow runs that automerge waits
+on. This repository is user-owned, so a personal access token is the end state
+(an App cannot be installed org-wide on a user-owned repo):
 
-- `RENOVATE_TOKEN` — a PAT (not `GITHUB_TOKEN`) so automerge can trigger
-  further required workflow runs. Only needed for the rich workflow tier.
+- `RENOVATE_TOKEN` — an Actions secret holding the PAT, passed to
+  `renovatebot/github-action` as `token:`. There is no `GITHUB_TOKEN` fallback.
+
+A PAT ties Renovate to one account: PRs appear as that user, and the setup
+breaks when the user leaves or the token expires.
+
+The workflow's own `permissions:` stay minimal (`contents: read`,
+`packages: read`) because the PAT does the pushing. `packages: read` stays even
+though no private feed is consumed, so the repo is ready for one.
 
 ### Validating the config
 
-Run this command in the repo root:
+Run this command in the repo root, naming both files so the runner config is
+checked too:
 
 ```powershell
-npx --yes --package renovate -- renovate-config-validator
+npx --yes --package renovate -- renovate-config-validator renovate.json renovate-config.json
 ```
 
 ## Workflow triggers
@@ -31,7 +42,7 @@ wrong and Renovate silently stops reacting to the things that matter.
   that touch the same manifest become conflicted. Triggering Renovate on a push
   to those manifests lets it rebase the rest immediately instead of leaving
   them stuck until the next cron. Here that means `Directory.Packages.props` at
-  the repo root and `**/dotnet-tools.json`.
+  the repo root, `global.json` (the pinned SDK) and `**/dotnet-tools.json`.
 - **Add a concurrency group, do not cancel.** The merge trigger makes
   overlapping runs likely, and Renovate mutates branches. Use
   `group: renovate` with `cancel-in-progress: false`: an in-progress run may

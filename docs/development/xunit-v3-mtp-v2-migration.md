@@ -3,8 +3,7 @@
 Migrates all six test projects from xUnit v2 on VSTest to xUnit v3 on Microsoft
 Testing Platform v2, aligning this repository with the estate-wide test standard.
 
-The shared standard, target recipe and CI command reference live in the `stallions`
-repository at `docs/guides/Testing/xunit-v3-mtp-v2-standard.md`.
+This follows the estate-wide xUnit v3 on Microsoft Testing Platform v2 standard.
 
 This migration has a bonus: xUnit v3 has **built-in runtime skip**, so the
 `Xunit.SkippableFact` dependency can be removed outright rather than carried forward.

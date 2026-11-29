@@ -52,12 +52,18 @@ dotnet build
 dotnet test
 ```
 
+Build output goes to a single git-ignored `.a/` folder at the repository root (`UseArtifactsOutput` in
+`Directory.Build.props`) instead of per-project `bin/` and `obj/` folders: `.a/bin/<Project>/<configuration>`,
+with a lower-case configuration (`debug`, `release`) and no target framework segment for a
+single-targeted project. A clean build is deleting `.a/`.
+
 CI runs the same build and test steps, a second job that repeats them at the lowest supported
 dependency versions (`dotnet test DotNetAgentSurface.slnx -p:UseLowestSupportedDependencies=true`; the
 floors live in `Directory.Packages.props`), and `dotnet pack`, which validates the public API against
 the latest published preview (`PackageValidationBaselineVersion` in `src/Directory.Build.props`; record
-intentional breaks with `-p:ApiCompatGenerateSuppressionFile=true`). See
-[`.github/workflows`](.github/workflows) for the current workflows.
+intentional breaks with `-p:ApiCompatGenerateSuppressionFile=true`). A terminal `ci` job rolls both
+jobs up into the single check the branch ruleset requires (`ci`). CI installs the SDK pinned in
+`global.json`. See [`.github/workflows`](.github/workflows) for the current workflows.
 
 ## Design documentation
 
@@ -77,7 +83,7 @@ The design is split by module/feature so each slice stays focused:
 
 ## Ongoing work
 
-- [Development tracking](docs/development/tracking.md) — delivery milestones, current status, and the per-milestone task breakdown.
+- [Open work](https://github.com/sommmen/dotnet-agent-surface/issues) — tracked as GitHub issues; there is no in-repo task list.
 - [Changelog](CHANGELOG.md) — breaking changes and notable additions per preview version, so a consumer upgrading across many versions has one place to read what changed.
 
 ## License

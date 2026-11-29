@@ -74,13 +74,22 @@ that has to hold as the catalog grows:
   (already an explicit non-goal for the whole project — see
   [core catalog and abstractions](core-catalog.md)). Skill/operation
   descriptions remain whatever the developer wrote — either in
-  `[AgentOperation(...)]` or, once
-  [XML documentation comments as operation metadata](xml-doc-comments.md)
-  lands, in the method's `/// <summary>`; the generator only rearranges and
-  formats them.
+  `[AgentOperation(...)]` or in the method's `/// <summary>` (see
+  [XML documentation comments as operation metadata](xml-doc-comments.md));
+  the generator only rearranges and formats them.
 - Runtime/dynamic skill loading. This generator produces static files; how
   an agent host discovers and loads a `skills/<skill-name>/` directory is
   out of scope here.
+
+## Where descriptions come from
+
+The generator renders whatever the catalog already resolved; it never reads XML itself. An operation's description (and each parameter's) is, in order: explicit text on `[AgentOperation(...)]`, `Add(...)` or `[Description]`; then the method's XML `<summary>` / `<param>`; then empty, which `OperationCatalog.DocumentationDiagnostics` reports. XML text only reaches the skill when the host built its catalog with a documentation source (`UseXmlDocumentation()` or `OperationCatalog.Discover(XmlOperationDocumentationSource.ProbeAppBaseDirectory(), ...)`). The design is in [XML documentation comments as operation metadata](xml-doc-comments.md) and the catalog side in [core catalog](core-catalog.md#descriptions-and-the-documentation-seam).
+
+Consequences for `generate` and `check`:
+
+- The declaring assembly's `<AssemblyName>.xml` must exist next to it when the command runs, so the project needs `GenerateDocumentationFile` (see the [README](../../README.md#descriptions-from-xml-comments)). Without the file the descriptions resolve empty, and `check` reports the committed snapshot as stale.
+- Determinism now also rests on normalization: summaries are flattened to one line (whitespace runs, CRLF/LF and inline `<see>`/`<c>`/`<paramref>` tags collapse), so identical source yields identical text on every OS.
+- The reference sample is `samples/DotNetAgentSurface.Samples.Cli`: its operations in `TaskTrackerService` carry no description strings, and the committed `skill/` snapshot is generated from their `<summary>` and `<param>` text.
 
 ## Target structure (v2)
 

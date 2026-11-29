@@ -31,6 +31,11 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Documented (XML documentation requirements, #123)
+
+- README gains a *Descriptions from XML comments* section: the `GenerateDocumentationFile` requirement, `CS1591` guidance, per-host opt-in (`UseXmlDocumentation()`) and the single-file, trimming/AOT and container caveats; `core-catalog.md` and `skill-generation.md` describe the description resolution order.
+- The `Samples.Mcp` and `Samples.AspNetCore` hosts now call `UseXmlDocumentation()` so the description-free `TaskTrackerService` operations keep their text; the committed `Samples.Cli` skill snapshot is regenerated (its `schemas.json` was stale) and guarded by a test.
+
 ### Fixed (argument routing, dotnet-efcore-mcp#180)
 
 - **Breaking change (behaviour):** with `DefaultSurface = Mcp`, an unknown verb (`verison`) or an unrecognised flag (`--foo`, `-x`) used to start the MCP server. It now prints the usage to stderr and exits 2. Configuration-style arguments (`--Key=Value`, `--Key value`, `/Key=Value`, `Key=Value`) and no arguments still start the server. Migration: a launcher that passes extra non-configuration arguments to the server must stop passing them.

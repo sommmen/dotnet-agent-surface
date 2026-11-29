@@ -2,20 +2,22 @@
   "add-task": {
     "type": "object",
     "properties": {
-      "notes": {
-        "type": "string",
-        "nullable": true,
-        "description": "Optional notes about the task."
-      },
       "title": {
         "type": "string",
         "description": "The task title."
+      },
+      "notes": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null,
+        "description": "Optional notes about the task."
       }
     },
     "required": [
       "title"
-    ],
-    "additionalProperties": false
+    ]
   },
   "complete-task": {
     "type": "object",
@@ -27,14 +29,11 @@
     },
     "required": [
       "id"
-    ],
-    "additionalProperties": false
+    ]
   },
   "list-tasks": {
     "type": "object",
-    "properties": {},
-    "required": [],
-    "additionalProperties": false
+    "properties": {}
   },
   "remove-task": {
     "type": "object",
@@ -46,7 +45,6 @@
     },
     "required": [
       "id"
-    ],
-    "additionalProperties": false
+    ]
   }
 }

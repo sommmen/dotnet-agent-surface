@@ -76,6 +76,20 @@
         "minor",
         "patch"
       ]
+    },
+    {
+      "description": "Patch releases of the dotnet monorepo framework packages and SDK are bug-fix only and ship through the required 'ci' build and tests. Minors and majors stay manual.",
+      "matchDepNames": [
+        "/^Microsoft\\.Bcl\\.AsyncInterfaces$/",
+        "/^Microsoft\\.Extensions\\./",
+        "/^System\\.Text\\.Json$/",
+        "/^System\\.Security\\.Cryptography\\.Pkcs$/",
+        "dotnet-sdk"
+      ],
+      "automerge": true,
+      "matchUpdateTypes": [
+        "patch"
+      ]
     }
   ]
 }

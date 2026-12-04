@@ -4,18 +4,19 @@
 
 Renovate needs a token that is **not** `GITHUB_TOKEN`: only another identity
 lets Renovate-triggered changes start the workflow runs that automerge waits
-on. This repository is user-owned, so a personal access token is the end state
-(an App cannot be installed org-wide on a user-owned repo):
+on. The workflow authenticates as the `sommmen-renovate` GitHub App:
 
-- `RENOVATE_TOKEN` — an Actions secret holding the PAT, passed to
-  `renovatebot/github-action` as `token:`. There is no `GITHUB_TOKEN` fallback.
+- `RENOVATE_APP_CLIENT_ID` — an Actions **variable** holding the App's client ID.
+- `RENOVATE_APP_PRIVATE_KEY` — an Actions **secret** holding the App's private key.
 
-A PAT ties Renovate to one account: PRs appear as that user, and the setup
-breaks when the user leaves or the token expires.
+The `actions/create-github-app-token` step exchanges them for a short-lived
+installation token, which is passed to `renovatebot/github-action` as
+`token:`. There is no `GITHUB_TOKEN` fallback. `ignorePrAuthor` is set in
+`renovate-config.json` so the App adopts open PRs authored by another user.
 
 The workflow's own `permissions:` stay minimal (`contents: read`,
-`packages: read`) because the PAT does the pushing. `packages: read` stays even
-though no private feed is consumed, so the repo is ready for one.
+`packages: read`) because the App token does the pushing. `packages: read`
+stays even though no private feed is consumed, so the repo is ready for one.
 
 ### Validating the config
 

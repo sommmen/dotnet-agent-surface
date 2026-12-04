@@ -38,6 +38,7 @@ permissions:
 jobs:
   renovate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -52,7 +53,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@v48.0.0
+        uses: renovatebot/github-action@1376d90bcd3a4d4e7393ae762eea56ac684aee38 # v48.0.0
         with:
           configurationFile: renovate-config.json
           token: ${{ steps.app-token.outputs.token }}

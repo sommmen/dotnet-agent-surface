@@ -441,7 +441,7 @@ FodyWeavers.xsd
 .github/instructions/orchestrator-*.instructions.md
 .dotnet/
 /.codex-build
-.codex
+/.codex
 tmp/
 .maintenance
 

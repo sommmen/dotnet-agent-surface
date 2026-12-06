@@ -27,23 +27,16 @@ tests/
   DotNetAgentSurface.Hangfire.Tests/     Hangfire satellite tests
   DotNetAgentSurface.Hangfire.SqlServer.Tests/  Opt-in SQL Server compatibility runs for the Hangfire satellite (Testcontainers)
   DotNetAgentSurface.SignalR.Tests/      SignalR satellite tests
-samples/
-  DotNetAgentSurface.Samples.TaskTracker/    Shared sample service
-  DotNetAgentSurface.Samples.Cli/            tasktracker-cli host
-  DotNetAgentSurface.Samples.Mcp/            tasktracker-mcp host
-  DotNetAgentSurface.Samples.CliAndMcp/      combined tasktracker host (AgentSurfaceApplication)
-  DotNetAgentSurface.Samples.LegacyDesktop/  legacy-desktop-cli (net472) host
-  DotNetAgentSurface.Samples.AspNetCore/     ApiExplorer-discovered minimal API host
-  DotNetAgentSurface.Samples.Hangfire/       Hangfire recurring-job sample
-  DotNetAgentSurface.Samples.Hangfire.Cli/   hangfire-cli-sample (offline Hangfire CLI composition)
-  DotNetAgentSurface.Samples.SignalR/        SignalR server-to-client messaging sample
+samples/  Runnable sample hosts (see the Samples section)
 docs/
   development/  Design slices and the ongoing-work tracker (linked below)
 features/
   discovery-satellites.md  Viability assessment for the Hangfire/ASP.NET Core/MCP discovery satellites
 ```
 
-See [`samples/README.md`](samples/README.md) for how to run each sample host.
+## Samples
+
+See [`samples/README.md`](samples/README.md).
 
 ## Building and testing
 
@@ -61,8 +54,8 @@ CI runs the same build and test steps, a second job that repeats them at the low
 dependency versions (`dotnet test DotNetAgentSurface.slnx -p:UseLowestSupportedDependencies=true`; the
 floors live in `Directory.Packages.props`), and `dotnet pack`, which validates the public API against
 the latest published preview (`PackageValidationBaselineVersion` in `src/Directory.Build.props`; record
-intentional breaks with `-p:ApiCompatGenerateSuppressionFile=true`). A terminal `ci` job rolls both
-jobs up into the single check the branch ruleset requires (`ci`). CI installs the SDK pinned in
+intentional breaks with `-p:ApiCompatGenerateSuppressionFile=true`). A `review-threads` job (pull requests only) fails while a review thread is unresolved and not outdated; resolve a thread only after replying `Fixed in <sha>: <what changed>` or the reason it was declined. A terminal `ci` job rolls these jobs
+up into the single check the branch ruleset requires (`ci`); `review-threads` is skipped on pushes and merge-group runs, which `ci` accepts. CI installs the SDK pinned in
 `global.json`. See [`.github/workflows`](.github/workflows) for the current workflows.
 
 ## Design documentation

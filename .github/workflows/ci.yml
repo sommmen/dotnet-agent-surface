@@ -12,16 +12,27 @@ on:
   merge_group:
   workflow_dispatch:
 
+# Cancels superseded pull request runs, never a push to the default branch or a merge_group run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   build-and-test:
     name: Build and Test (.NET)
     runs-on: windows-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
@@ -51,6 +62,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
@@ -67,9 +79,15 @@ jobs:
       - name: Run tests
         run: dotnet test DotNetAgentSurface.slnx --no-build --no-restore --configuration Release --verbosity normal --report-gh -p:UseLowestSupportedDependencies=true
 
+  # Fails while a review thread is unresolved. Pull requests only.
+  review-threads:
+    name: review-threads
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/ci-review-threads.yml
+
   ci:
     name: ci
-    needs: [build-and-test, lowest-dependencies]
+    needs: [build-and-test, lowest-dependencies, review-threads]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -78,8 +96,9 @@ jobs:
       - name: Report CI result
         run: |
           if [[ "${{ needs.build-and-test.result }}" != "success" ]] || \
-             [[ "${{ needs.lowest-dependencies.result }}" != "success" ]]; then
+             [[ "${{ needs.lowest-dependencies.result }}" != "success" ]] || \
+             [[ "${{ needs.review-threads.result }}" != "success" && "${{ needs.review-threads.result }}" != "skipped" ]]; then
             echo "CI checks failed"
             exit 1
           fi
-          echo "All CI checks passed."
+          echo "All required CI checks passed or skipped intentionally."

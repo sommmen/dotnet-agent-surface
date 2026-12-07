@@ -31,6 +31,13 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (hand-written skill guidance and job descriptions)
+
+- A generated `SKILL.md` can now hold hand-written guidance. `generate` keeps the text between `<!-- agent-surface:authored -->` and `<!-- /agent-surface:authored -->` verbatim, and `check` ignores it. It does the same for a frontmatter `description:` line that ends with `# agent-surface:authored`. The first `generate` adds an empty region after the introduction. An unterminated or repeated region makes `generate` exit 1 without writing. See [docs/development/skill-generation.md](docs/development/skill-generation.md#hand-written-content-in-skillmd).
+- Every generated `SKILL.md` now contains the empty authored region, so a committed skill is reported stale until you run `generate` once.
+- `SkillGeneratorCommand` accepts `skill generate` and `skill check` as well as `generate` and `check`.
+- `HangfireWorkflowTestRegistrationOptions.DescriptionFactory` (`Func<Type, string?>`) sets the description of each workflow-test operation. A `null` or blank result keeps the default text. `XmlOperationDocumentationSource.GetSummary(Type)` returns a type's XML `<summary>`, so `options.DescriptionFactory = XmlOperationDocumentationSource.ProbeAppBaseDirectory().GetSummary` uses job class summaries.
+
 ### Fixed (options expansion)
 
 - Expanded options types now also expand public writable instance fields. Before, a struct such as `struct Options { public Guid StoreId; }` produced no inputs, and the job ran with `Guid.Empty`.

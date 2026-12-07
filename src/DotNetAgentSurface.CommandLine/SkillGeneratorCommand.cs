@@ -50,6 +50,11 @@ public static class SkillGeneratorCommand
         }
 
         args ??= [];
+        if (args is ["skill", _, ..])
+        {
+            args = args.Skip(1).ToArray();
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         try
@@ -81,14 +86,18 @@ public static class SkillGeneratorCommand
         {
             return new ValueTask<CommandLineExecutionResult>(CommandLineExecutionResult.Failure(exception.Message, 2));
         }
+        catch (InvalidDataException exception)
+        {
+            return new ValueTask<CommandLineExecutionResult>(CommandLineExecutionResult.Failure(exception.Message));
+        }
     }
 
     /// <summary>
-    /// True when the first argument is a <c>generate</c> or <c>check</c> verb, useful for dispatch from a host's
-    /// entry point before falling through to its own operation adapter. Deliberately excludes <c>--help</c>/<c>-h</c>
-    /// so a host's own top-level help output is unaffected.
+    /// True when the first argument is a <c>generate</c> or <c>check</c> verb, optionally preceded by <c>skill</c>
+    /// (<c>skill generate</c>), useful for dispatch from a host's entry point before falling through to its own operation
+    /// adapter. Deliberately excludes <c>--help</c>/<c>-h</c> so a host's own top-level help output is unaffected.
     /// </summary>
-    public static bool CanHandle(string[] args) => args is ["generate" or "check", ..];
+    public static bool CanHandle(string[] args) => args is ["generate" or "check", ..] or ["skill", "generate" or "check", ..];
 
     private static CommandLineExecutionResult ExecuteGenerate(string[] rest, OperationCatalog catalog, string outputDirectoryDefault, SkillGenerationOptions? generationOptions)
     {

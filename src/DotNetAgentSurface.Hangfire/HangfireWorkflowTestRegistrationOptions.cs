@@ -34,6 +34,13 @@ public sealed class HangfireWorkflowTestRegistrationOptions
     public Func<Type, string>? NameFactory { get; set; }
 
     /// <summary>
+    /// Gets or sets a function that returns the description of a job type's operation, for example
+    /// <see cref="XmlOperationDocumentationSource.GetSummary"/>. A <see langword="null"/> or blank result keeps the default
+    /// <c>Runs {type} directly and captures its log transcript.</c> text.
+    /// </summary>
+    public Func<Type, string?>? DescriptionFactory { get; set; }
+
+    /// <summary>
     /// Gets or sets a function that selects a job execution method.
     /// </summary>
     public Func<Type, MethodInfo?>? MethodSelector { get; set; }

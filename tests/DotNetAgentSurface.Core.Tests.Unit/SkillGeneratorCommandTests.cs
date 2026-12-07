@@ -111,6 +111,112 @@ public sealed class SkillGeneratorCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_keeps_authored_region_and_description_and_check_ignores_them()
+    {
+        var catalog = CreateCatalog();
+        var options = new SkillGenerationOptions("opg-jobs", "Generated description.", "opg-jobs");
+        var skillPath = Path.Combine(_outputDirectory, "SKILL.md");
+        await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+
+        var generated = File.ReadAllText(skillPath);
+        var regionStart = generated.IndexOf("<!-- agent-surface:authored -->", StringComparison.Ordinal);
+        var regionEnd = generated.IndexOf("<!-- /agent-surface:authored -->", StringComparison.Ordinal);
+        Assert.True(regionStart > generated.IndexOf("Use this skill", StringComparison.Ordinal));
+        Assert.True(regionEnd > regionStart);
+        Assert.True(regionEnd < generated.IndexOf("## Command index", StringComparison.Ordinal));
+
+        var authored = generated
+            .Insert(regionEnd, "## Environment\n\nOnly run against Development.\n")
+            .Replace("description: \"Generated description.\"", "description: \"Run OPG background jobs locally. Use when asked to run a job.\" # agent-surface:authored");
+        File.WriteAllText(skillPath, authored);
+
+        var check = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(check.ExitCode == 0, check.Output + check.Error);
+
+        var changedOptions = new SkillGenerationOptions("opg-jobs", "Generated description.", "opg-jobs-v2");
+        var stale = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, generationOptions: changedOptions, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(1, stale.ExitCode);
+
+        var regenerate = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, generationOptions: changedOptions, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(0, regenerate.ExitCode);
+        var regenerated = File.ReadAllText(skillPath);
+        Assert.Contains("## Environment\n\nOnly run against Development.\n", regenerated);
+        Assert.Contains("description: \"Run OPG background jobs locally. Use when asked to run a job.\" # agent-surface:authored", regenerated);
+        Assert.DoesNotContain("Generated description.", regenerated);
+        Assert.Contains("opg-jobs-v2", regenerated);
+    }
+
+    [Fact]
+    public async Task Generate_refuses_to_overwrite_an_unterminated_authored_region()
+    {
+        var catalog = CreateCatalog();
+        var skillPath = Path.Combine(_outputDirectory, "SKILL.md");
+        await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        var generated = File.ReadAllText(skillPath);
+        const string end = "<!-- /agent-surface:authored -->";
+        string[] brokenVariants =
+        [
+            generated.Replace(end, "Guidance."),
+            generated.Replace(end, end + "\nMore guidance.\n" + end),
+            end + "\nEarly guidance.\n" + generated,
+        ];
+
+        foreach (var broken in brokenVariants)
+        {
+            File.WriteAllText(skillPath, broken);
+
+            var result = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory, "--force"], catalog, cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, result.ExitCode);
+            Assert.Contains("agent-surface:authored", result.Error);
+            Assert.Equal(broken, File.ReadAllText(skillPath));
+        }
+    }
+
+    [Fact]
+    public async Task Skill_verb_prefix_is_accepted()
+    {
+        var catalog = CreateCatalog();
+
+        Assert.True(SkillGeneratorCommand.CanHandle(["skill", "generate"]));
+        Assert.False(SkillGeneratorCommand.CanHandle(["skill"]));
+        var generate = await SkillGeneratorCommand.ExecuteAsync(["skill", "generate", "--out-dir", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+        var check = await SkillGeneratorCommand.ExecuteAsync(["skill", "check", "--out-dir", _outputDirectory], catalog, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(generate.ExitCode == 0, generate.Error);
+        Assert.True(check.ExitCode == 0, check.Error);
+    }
+
+    [Fact]
+    public async Task Generated_examples_with_a_command_prefix_run_through_the_adapter()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("index-products-job", "Indexes products.", (Func<bool, string>)(dryRun => $"dry-run={dryRun}"), registration =>
+            {
+                registration.Category = "jobs";
+                registration.Examples.Add("--dry-run");
+            })
+            .Build();
+        var options = new SkillGenerationOptions("opg-jobs", "Runs jobs.", "opg-jobs") { CommandPrefix = "opg-jobs" };
+        await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+
+        var example = File.ReadAllLines(Path.Combine(_outputDirectory, "SKILL.md"))
+            .Single(static line => line.StartsWith("- `opg-jobs ", StringComparison.Ordinal))
+            .Trim('-', ' ', '`');
+        Assert.Equal("opg-jobs jobs index-products-job --dry-run", example);
+
+        var result = await new OperationCommandLineAdapter(catalog, new OperationInvoker(new EmptyServices()))
+            .ExecuteAsync(example.Split(' ').Skip(1).ToArray(), TestContext.Current.CancellationToken);
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains("dry-run=True", result.Output);
+    }
+
+    private sealed class EmptyServices : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+    }
+
+    [Fact]
     public void CanHandle_recognizes_generate_and_check_but_not_help()
     {
         Assert.True(SkillGeneratorCommand.CanHandle(["generate"]));

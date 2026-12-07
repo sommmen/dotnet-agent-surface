@@ -43,7 +43,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             var method = SelectMethod(jobType, jobBaseType, options);
             var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
             var runner = new WorkflowTestRunner(services, jobType, method, options);
-            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, optionsType: null));
+            builder.Add(name, Describe(jobType, options, jobType.Name), (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, optionsType: null));
 
         }
 
@@ -77,7 +77,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             var method = SelectMethod(jobType, jobBaseType, options);
             var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
             var runner = new WorkflowTestRunner(services, jobType, method, options);
-            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<TOptions, CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, typeof(TOptions)));
+            builder.Add(name, Describe(jobType, options, jobType.Name), (Func<TOptions, CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, typeof(TOptions)));
 
         }
 
@@ -159,7 +159,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 .MakeGenericMethod(optionsInterface.GetGenericArguments()[0])
                 .Invoke(null, [runner])!;
 
-            builder.Add(name, $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.", implementation, registration => ConfigureRegistration(registration, options, optionsInterface.GetGenericArguments()[0]));
+            builder.Add(name, Describe(jobType, options), implementation, registration => ConfigureRegistration(registration, options, optionsInterface.GetGenericArguments()[0]));
 
 
             Report(options, jobType, "The job type was registered.", HangfireJobDiscoveryDisposition.Registered, method.Name, name);
@@ -240,7 +240,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         {
             var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
             var runner = new WorkflowTestRunner(services, jobType, method, options);
-            var description = $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.";
+            var description = Describe(jobType, options);
 
             Delegate implementation = optionsType is null
                 ? (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync
@@ -347,7 +347,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 ? (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync
                 : (Delegate)CreateWorkflowTestDelegateMethod.MakeGenericMethod(optionsType).Invoke(null, [runner])!;
 
-            builder.Add(name, $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.", implementation, registration => ConfigureRegistration(registration, options, optionsType));
+            builder.Add(name, Describe(jobType, options), implementation, registration => ConfigureRegistration(registration, options, optionsType));
 
 
             Report(options, jobType, "The job type was registered.", HangfireJobDiscoveryDisposition.Registered, method.Name, name);
@@ -367,6 +367,14 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
     }
 
     private const string WorkflowOptionsParameterName = "workflowOptions";
+
+    private static string Describe(Type jobType, HangfireWorkflowTestRegistrationOptions options, string? displayName = null)
+    {
+        var description = options.DescriptionFactory?.Invoke(jobType);
+        return string.IsNullOrWhiteSpace(description)
+            ? $"Runs {displayName ?? jobType.FullName ?? jobType.Name} directly and captures its log transcript."
+            : description!;
+    }
 
     private static bool DerivesFrom(Type type, Type baseType)
     {

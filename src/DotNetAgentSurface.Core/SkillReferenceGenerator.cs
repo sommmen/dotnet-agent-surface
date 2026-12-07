@@ -73,6 +73,13 @@ public sealed class SkillReferenceGenerator
         catalog = catalog.ForSurface(AgentSurface.Cli);
         var effectiveOptions = options ?? DefaultOptions(outputDirectory);
 
+        var skillPath = Path.Combine(outputDirectory, "SKILL.md");
+        var skill = RenderSkill(catalog, effectiveOptions);
+        if (File.Exists(skillPath))
+        {
+            skill = SkillAuthoredContent.Merge(skill, File.ReadAllText(skillPath));
+        }
+
         var referenceDirectory = Path.Combine(outputDirectory, "references");
         var commandDirectory = Path.Combine(referenceDirectory, "commands");
         Directory.CreateDirectory(outputDirectory);
@@ -97,7 +104,7 @@ public sealed class SkillReferenceGenerator
             }
         }
 
-        File.WriteAllText(Path.Combine(outputDirectory, "SKILL.md"), RenderSkill(catalog, effectiveOptions), new UTF8Encoding(false));
+        File.WriteAllText(skillPath, skill, new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(referenceDirectory, "commands.md"), RenderCommandsReference(catalog, effectiveOptions), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(referenceDirectory, "schemas.json"), RenderSchemas(catalog), new UTF8Encoding(false));
 
@@ -126,7 +133,7 @@ public sealed class SkillReferenceGenerator
             return false;
         }
 
-        if (File.ReadAllText(Path.Combine(outputDirectory, "SKILL.md")) != RenderSkill(catalog, effectiveOptions))
+        if (!SkillAuthoredContent.GeneratedPartsEqual(File.ReadAllText(Path.Combine(outputDirectory, "SKILL.md")), RenderSkill(catalog, effectiveOptions)))
         {
             return false;
         }
@@ -139,11 +146,10 @@ public sealed class SkillReferenceGenerator
                 return false;
             }
 
-            if (relativePath == "SKILL.md" || relativePath == "references/commands.md" || relativePath == "references/schemas.json")
+            if (relativePath == "references/commands.md" || relativePath == "references/schemas.json")
             {
                 var expectedContent = relativePath switch
                 {
-                    "SKILL.md" => RenderSkill(catalog, effectiveOptions),
                     "references/commands.md" => RenderCommandsReference(catalog, effectiveOptions),
                     "references/schemas.json" => RenderSchemas(catalog),
                     _ => throw new InvalidOperationException($"Unexpected file '{relativePath}'.")
@@ -213,6 +219,10 @@ public sealed class SkillReferenceGenerator
         builder.AppendLine();
         builder.AppendLine($"Use this skill when you need to invoke generated operations via the `{options.ExecutableName}` CLI.");
         builder.AppendLine($"Run `{options.EffectivePrefix} --help` to list available commands, then read the detailed reference in [references/commands.md](references/commands.md) when you need parameter details or examples.");
+        builder.AppendLine();
+        builder.AppendLine(SkillAuthoredContent.RegionStart);
+        builder.AppendLine(SkillAuthoredContent.Hint);
+        builder.AppendLine(SkillAuthoredContent.RegionEnd);
         builder.AppendLine();
         builder.AppendLine("## Command index");
         builder.AppendLine();

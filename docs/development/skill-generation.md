@@ -237,6 +237,37 @@ Plan:
   an operation) continues to follow the catalog's already-deterministic
   ordering; no new sort logic is introduced, only new grouping.
 
+## Hand-written content in `SKILL.md`
+
+A committed skill usually needs guidance the catalog cannot know, such as
+environments, which operations are safe to run, and how to read a failure.
+`SKILL.md` has two places for that text. `generate` keeps both, and `check`
+ignores both.
+
+- **The authored region.** Everything between `<!-- agent-surface:authored -->`
+  and `<!-- /agent-surface:authored -->` is kept verbatim. The first `generate`
+  writes an empty region after the introduction and before `## Command index`,
+  with a one-line hint comment. Keep all guidance in that one region. An
+  unterminated region, a stray end marker, or a second region makes `generate`
+  fail (exit 1) without writing anything, and makes `check` report the skill as
+  stale.
+- **The trigger description.** The frontmatter `description` is the text agents
+  match against to decide whether to load the skill. End that line with
+  `# agent-surface:authored` to own it, for example
+  `description: "Run OPG background jobs locally. Use when asked to run, test or debug a job." # agent-surface:authored`.
+  `generate` then keeps the line in place of `SkillGenerationOptions.SkillDescription`.
+
+`check` passes when merging the file's own authored parts into freshly
+generated output reproduces the file exactly. Every generated line outside
+those parts must still match.
+
+A host whose CLI routes the skill commands under a `skill` verb can pass
+`skill generate` or `skill check` straight to `SkillGeneratorCommand`.
+`CanHandle` accepts both forms. Generated examples use
+`SkillGenerationOptions.CommandPrefix` followed by the category path and the
+operation name, so `CommandPrefix = "opg-jobs"` gives
+`opg-jobs jobs index-products-job ...`.
+
 ## Migration / rollout phases
 
 1. **Fix the core defect first, no sharding yet.** Add `SkillGenerationOptions`

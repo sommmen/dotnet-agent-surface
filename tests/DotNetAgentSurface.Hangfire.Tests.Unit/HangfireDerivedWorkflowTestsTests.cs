@@ -1,0 +1,256 @@
+using System.Text.Json;
+using DotNetAgentSurface.CommandLine;
+using DotNetAgentSurface.Core;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DotNetAgentSurface.Hangfire.Tests.Unit;
+
+public sealed class HangfireDerivedWorkflowTestsTests
+{
+    private static readonly Type[] BaseTypes = [typeof(ShopJobBase<>), typeof(ShopJobBase<,>)];
+
+    private static ServiceProvider BuildServices() =>
+        new ServiceCollection()
+            .AddScoped<ScopedRepository>()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+
+    private static Func<IServiceProvider> FactoryFor(IServiceProvider services) => () => services;
+
+    private static OperationCatalog BuildCatalog(Func<IServiceProvider> services) =>
+        new OperationCatalogBuilder()
+            .RegisterDerivedWorkflowTests(services, [typeof(ShopJobBase<>).Assembly], BaseTypes, options => options.Category = "jobs")
+            .Build();
+
+    private static async Task<CommandLineExecutionResult> RunAsync(OperationCatalog catalog, IServiceProvider services, params string[] args) =>
+        await new OperationCommandLineAdapter(catalog, new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy()]))
+            .ExecuteAsync(args, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public void Discovers_concrete_subclasses_of_open_generic_bases_without_markers()
+    {
+        var catalog = BuildCatalog(() => throw new InvalidOperationException("not needed"));
+
+        Assert.Equal(
+            ["failing-shop-job", "index-products-job", "index-store-products-job", "intermediate-derived-job", "recalculate-costs-job", "scalar-options-job"],
+            catalog.Operations.Select(static operation => operation.Name).Order(StringComparer.Ordinal));
+        Assert.All(catalog.Operations, static operation => Assert.Equal("jobs", operation.Category));
+    }
+
+    [Fact]
+    public void Ignores_the_protected_abstract_overload_and_exposes_options_members()
+    {
+        var catalog = BuildCatalog(() => throw new InvalidOperationException("not needed"));
+
+        var parameterless = catalog.Operations.Single(static operation => operation.Name == "index-products-job");
+        Assert.DoesNotContain(parameterless.Parameters, static parameter => !parameter.IsAmbient);
+
+        var withOptions = catalog.Operations.Single(static operation => operation.Name == "index-store-products-job");
+        var inputs = withOptions.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
+        Assert.Equal(["storeId", "dryRun"], inputs.Select(static parameter => parameter.Name));
+        Assert.True(inputs[0].IsRequired);
+        Assert.False(inputs[1].IsRequired);
+    }
+
+    [Fact]
+    public async Task Help_and_skill_generation_never_build_the_service_provider()
+    {
+        var built = 0;
+        var catalog = BuildCatalog(() =>
+        {
+            built++;
+            throw new InvalidOperationException("graph must not be built");
+        });
+        var outDir = Path.Combine(Path.GetTempPath(), "derived-workflow-skill-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            var help = await RunAsync(catalog, new ServiceCollection().BuildServiceProvider(), "jobs", "--help");
+            var jobHelp = await RunAsync(catalog, new ServiceCollection().BuildServiceProvider(), "jobs", "index-store-products-job", "--help");
+            var skill = await SkillGeneratorCommand.ExecuteAsync(["generate", "--out-dir", outDir], catalog, cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, help.ExitCode);
+            Assert.Contains("index-products-job", help.Output);
+            Assert.Equal(0, jobHelp.ExitCode);
+            Assert.Contains("--store-id", jobHelp.Output);
+            Assert.Contains("--dry-run", jobHelp.Output);
+            Assert.Equal(0, skill.ExitCode);
+            Assert.Equal(0, built);
+        }
+        finally
+        {
+            if (Directory.Exists(outDir))
+            {
+                Directory.Delete(outDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Runs_the_job_in_its_own_scope_with_scoped_dependencies_and_hangfire_console()
+    {
+        await using var services = BuildServices();
+        var built = 0;
+        var factory = FactoryFor(services);
+        var catalog = BuildCatalog(() =>
+        {
+            built++;
+            return factory();
+        });
+        ScopedRepository.Reset();
+
+        var first = await RunAsync(catalog, services, "jobs", "index-products-job", "--confirm");
+        var second = await RunAsync(catalog, services, "jobs", "index-products-job", "--confirm");
+
+        Assert.True(first.ExitCode == 0, first.Error);
+        Assert.Equal(0, second.ExitCode);
+        Assert.Contains("Succeeded", first.Output);
+        Assert.Contains("Indexed products with repository", first.Output);
+        Assert.Contains("Starting background job IndexProductsJob", first.Output);
+        Assert.Equal(1, built);
+        Assert.Equal(2, ScopedRepository.Created);
+        Assert.Equal(2, ScopedRepository.Disposed);
+    }
+
+    [Fact]
+    public async Task Binds_options_flags_into_the_options_record()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+        var storeId = Guid.NewGuid();
+
+        var result = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--store-id", storeId.ToString(), "--dry-run", "false", "--confirm");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains($"store {storeId} dryRun False", result.Output);
+    }
+
+    [Fact]
+    public async Task Binds_settable_class_options_with_defaults()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "recalculate-costs-job", "--confirm");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains("dryRun True", result.Output);
+    }
+
+    [Fact]
+    public async Task Missing_required_option_is_a_usage_error()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--confirm");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("--store-id", result.Error);
+    }
+
+    [Fact]
+    public async Task Unsuccessful_run_exits_one_with_status_error_and_transcript()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "failing-shop-job", "--confirm");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("status: Failed", result.Error);
+        Assert.Contains("InvalidOperationException: store is closed", result.Error);
+        Assert.Contains("Starting background job FailingShopJob", result.Error);
+    }
+
+    [Fact]
+    public async Task Unsuccessful_run_returns_the_result_when_failing_is_disabled()
+    {
+        await using var services = BuildServices();
+        var catalog = new OperationCatalogBuilder()
+            .RegisterDerivedWorkflowTests(FactoryFor(services), [typeof(ShopJobBase<>).Assembly], BaseTypes, options => options.FailOnUnsuccessful = false)
+            .Build();
+        var operation = catalog.Operations.Single(static operation => operation.Name == "failing-shop-job");
+
+        var invocation = await new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy((_, _, _) => ValueTask.FromResult(true))])
+            .InvokeAsync(operation, cancellationToken: TestContext.Current.CancellationToken);
+
+        var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
+        Assert.Equal(HangfireWorkflowTestStatus.Failed, result.Status);
+    }
+
+    [Fact]
+    public void Mcp_schema_for_an_options_job_is_flat()
+    {
+        var catalog = BuildCatalog(() => throw new InvalidOperationException("not needed"));
+        var operation = catalog.Operations.Single(static operation => operation.Name == "index-store-products-job");
+
+        using var schema = new OperationSchemaGenerator().GenerateInputSchema(operation);
+
+        Assert.Equal(["storeId", "dryRun"], schema.RootElement.GetProperty("properties").EnumerateObject().Select(static property => property.Name));
+        Assert.Equal(["storeId"], schema.RootElement.GetProperty("required").EnumerateArray().Select(static item => item.GetString()));
+    }
+
+    [Fact]
+    public async Task Scalar_options_type_keeps_a_single_workflow_options_input()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+        var operation = catalog.Operations.Single(static operation => operation.Name == "scalar-options-job");
+        Assert.Equal(["workflowOptions"], operation.Parameters.Where(static parameter => !parameter.IsAmbient).Select(static parameter => parameter.Name));
+        var id = Guid.NewGuid();
+
+        var result = await RunAsync(catalog, services, "jobs", "scalar-options-job", "--workflow-options", id.ToString(), "--confirm");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains($"scalar {id}", result.Output);
+    }
+
+    [Fact]
+    public async Task Toon_output_renders_the_transcript_as_one_row_per_log_entry()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+        var adapter = new OperationCommandLineAdapter(
+            catalog,
+            new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy()]),
+            new ToonAgentOutputRenderer());
+
+        var result = await adapter.ExecuteAsync(["jobs", "index-products-job", "--confirm"], TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains("Status: Succeeded", result.Output);
+        Assert.DoesNotContain("\\r\\n", result.Output);
+        Assert.DoesNotContain("\\n", result.Output);
+        var lines = result.Output.Split('\n');
+        var header = Assert.Single(lines, static line => line.StartsWith("Transcript[3]{"));
+        Assert.All(["Timestamp", "Level", "Category", "Message"], field => Assert.Contains(field, header));
+        Assert.Contains(lines, static line => line.Contains("Information") && line.Contains("Starting background job IndexProductsJob"));
+        Assert.Contains(lines, static line => line.Contains("Finished background job IndexProductsJob"));
+        Assert.StartsWith("Transcript[", lines.Last(static line => !line.StartsWith(' ') && line.Length > 0));
+    }
+
+    [Fact]
+    public async Task Json_output_renders_the_transcript_as_an_array_of_entries()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "index-products-job", "--confirm", "--output", "json");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        using var document = JsonDocument.Parse(result.Output);
+        var transcript = document.RootElement.GetProperty("Transcript");
+        Assert.Equal(JsonValueKind.Array, transcript.ValueKind);
+        var first = transcript[0];
+        Assert.Equal("Information", first.GetProperty("Level").GetString());
+        Assert.Contains("Starting background job IndexProductsJob", first.GetProperty("Message").GetString());
+        Assert.EndsWith("IndexProductsJob", first.GetProperty("Category").GetString());
+    }
+
+    [Fact]
+    public void Rejects_an_empty_base_type_list()
+    {
+        Assert.Throws<ArgumentException>(() => new OperationCatalogBuilder()
+            .RegisterDerivedWorkflowTests(() => throw new InvalidOperationException(), [typeof(ShopJobBase<>).Assembly], []));
+    }
+}

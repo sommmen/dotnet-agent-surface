@@ -15,7 +15,8 @@ public sealed class OperationDescriptor
         OperationDocumentationOptions? documentationOptions = null,
         OperationHints? hints = null,
         MethodInfo? documentationMethod = null,
-        string? fallbackDescription = null)
+        string? fallbackDescription = null,
+        IReadOnlyCollection<string>? expandedParameters = null)
     {
         Method = method;
         BoundTarget = boundTarget;
@@ -31,11 +32,43 @@ public sealed class OperationDescriptor
         Surfaces = operation.Surfaces;
         PolicyMetadata = Array.AsReadOnly((policyMetadata ?? []).ToArray());
         InvocationPolicies = Array.AsReadOnly((invocationPolicies ?? []).ToArray());
-        Parameters = Array.AsReadOnly(method.GetParameters().Select(parameter =>
+        MethodParameters = Array.AsReadOnly(method.GetParameters().Select(parameter =>
         {
             var paramName = parameter.Name ?? throw new ArgumentException($"Method parameter at index {Array.IndexOf(method.GetParameters(), parameter)} has no name.");
             return new OperationParameterDescriptor(parameter, ResolveParameterDescription(parameter, documentation, paramName));
         }).ToArray());
+        Expansions = CreateExpansions(Name, method, expandedParameters);
+        Parameters = Expansions.Count == 0
+            ? MethodParameters
+            : Array.AsReadOnly(MethodParameters
+                .SelectMany(parameter => Expansions.TryGetValue(parameter.Name, out var expansion) ? expansion.Members : [parameter])
+                .ToArray());
+        EnsureUniqueParameterNames();
+    }
+
+    private static IReadOnlyDictionary<string, ParameterExpansion> CreateExpansions(string operationName, MethodInfo method, IReadOnlyCollection<string>? expandedParameters)
+    {
+        var expansions = new Dictionary<string, ParameterExpansion>(StringComparer.Ordinal);
+        foreach (var parameterName in expandedParameters ?? [])
+        {
+            var parameter = method.GetParameters().FirstOrDefault(candidate => candidate.Name == parameterName)
+                ?? throw new OperationCatalogException($"Operation '{operationName}' cannot expand parameter '{parameterName}': the method has no parameter with that name.");
+            expansions[parameterName] = ParameterExpansion.Create(operationName, parameter);
+        }
+
+        return expansions;
+    }
+
+    private void EnsureUniqueParameterNames()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var parameter in Parameters.Where(static parameter => !parameter.IsAmbient))
+        {
+            if (!seen.Add(OperationNaming.ToMatchKey(parameter.Name)))
+            {
+                throw new OperationCatalogException($"Operation '{Name}' has more than one input named '{parameter.Name}' after parameter expansion.");
+            }
+        }
     }
 
     /// <summary>
@@ -113,7 +146,15 @@ public sealed class OperationDescriptor
 
     public Type? ServiceType => Method.IsStatic ? null : Method.DeclaringType;
 
+    /// <summary>
+    /// Gets the caller-facing inputs. A parameter registered through <see cref="OperationRegistrationOptions.ExpandedParameters"/>
+    /// is replaced by one entry per member of its type; see <see cref="OperationParameterDescriptor.ExpandedFrom"/>.
+    /// </summary>
     public IReadOnlyList<OperationParameterDescriptor> Parameters { get; }
+
+    internal IReadOnlyList<OperationParameterDescriptor> MethodParameters { get; }
+
+    internal IReadOnlyDictionary<string, ParameterExpansion> Expansions { get; }
 
     /// <summary>Host-defined metadata consumed by invocation policies.</summary>
     public IReadOnlyList<object> PolicyMetadata { get; }
@@ -137,6 +178,23 @@ public sealed class OperationParameterDescriptor
         IsAmbient = AmbientParameters.IsAmbient(parameter.ParameterType);
         IsNullable = NullabilityReader.IsNullable(parameter);
     }
+
+    internal OperationParameterDescriptor(string name, Type parameterType, string? description, bool isOptional, object? defaultValue, bool isNullable, string expandedFrom)
+    {
+        Name = name;
+        Description = description;
+        ParameterType = parameterType;
+        IsOptional = isOptional;
+        DefaultValue = defaultValue;
+        IsNullable = isNullable;
+        ExpandedFrom = expandedFrom;
+    }
+
+    /// <summary>
+    /// Gets the name of the method parameter whose type this input is a member of, or <see langword="null"/> when the input is
+    /// a method parameter itself.
+    /// </summary>
+    public string? ExpandedFrom { get; }
 
     public string Name { get; }
 

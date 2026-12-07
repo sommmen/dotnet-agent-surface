@@ -43,11 +43,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             var method = SelectMethod(jobType, jobBaseType, options);
             var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
             var runner = new WorkflowTestRunner(services, jobType, method, options);
-            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration =>
-            {
-                registration.Category = options.Category;
-                registration.SafetyLevel = options.SafetyLevel;
-            });
+            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, optionsType: null));
+
         }
 
         return builder;
@@ -80,11 +77,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             var method = SelectMethod(jobType, jobBaseType, options);
             var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
             var runner = new WorkflowTestRunner(services, jobType, method, options);
-            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<TOptions, CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration =>
-            {
-                registration.Category = options.Category;
-                registration.SafetyLevel = options.SafetyLevel;
-            });
+            builder.Add(name, $"Runs {jobType.Name} directly and captures its log transcript.", (Func<TOptions, CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, typeof(TOptions)));
+
         }
 
         return builder;
@@ -165,11 +159,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 .MakeGenericMethod(optionsInterface.GetGenericArguments()[0])
                 .Invoke(null, [runner])!;
 
-            builder.Add(name, $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.", implementation, registration =>
-            {
-                registration.Category = options.Category;
-                registration.SafetyLevel = options.SafetyLevel;
-            });
+            builder.Add(name, $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.", implementation, registration => ConfigureRegistration(registration, options, optionsInterface.GetGenericArguments()[0]));
+
 
             Report(options, jobType, "The job type was registered.", HangfireJobDiscoveryDisposition.Registered, method.Name, name);
         }
@@ -255,16 +246,145 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 ? (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync
                 : (Delegate)CreateWorkflowTestDelegateMethod.MakeGenericMethod(optionsType).Invoke(null, [runner])!;
 
-            builder.Add(name, description, implementation, registration =>
-            {
-                registration.Category = options.Category;
-                registration.SafetyLevel = options.SafetyLevel;
-            });
+            builder.Add(name, description, implementation, registration => ConfigureRegistration(registration, options, optionsType));
+
 
             Report(options, jobType, "The job type was registered.", HangfireJobDiscoveryDisposition.Registered, method.Name, name);
         }
 
         return builder;
+    }
+
+    /// <summary>
+    /// Registers a direct workflow-test operation for every concrete, closed class in <paramref name="assemblies"/> that
+    /// derives from or implements one of <paramref name="baseTypes"/>, without requiring a marker attribute or interface on
+    /// the job types. A base type may be an open generic definition such as <c>typeof(JobBase&lt;&gt;)</c>, a closed class
+    /// or an interface.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The execution method is the single public <c>Execute</c>/<c>ExecuteAsync</c> method shaped
+    /// <c>(CancellationToken)</c> or <c>(TOptions, CancellationToken)</c>; non-public overloads such as a protected abstract
+    /// <c>ExecuteAsync(JobContext, CancellationToken)</c> are ignored. Operation names are the kebab-cased type names.
+    /// </para>
+    /// <para>
+    /// <paramref name="services"/> is invoked at most once, on the first run, so help and skill generation never build the
+    /// service graph. Every run resolves the job from its own <see cref="AsyncServiceScope"/>, and also substitutes
+    /// <see cref="global::Hangfire.Server.PerformContext"/>, <see cref="IJobCancellationToken"/>, <see cref="ILogger{TCategoryName}"/>
+    /// and <see cref="ILoggerFactory"/>, whose output becomes the transcript.
+    /// </para>
+    /// <para>
+    /// Unlike the other registration methods, this one defaults <see cref="HangfireWorkflowTestRegistrationOptions.ExpandOptions"/>
+    /// and <see cref="HangfireWorkflowTestRegistrationOptions.FailOnUnsuccessful"/> to <see langword="true"/>, so options
+    /// members become individual inputs and an unsuccessful run fails the operation.
+    /// </para>
+    /// </remarks>
+    public static OperationCatalogBuilder RegisterDerivedWorkflowTests(
+        this OperationCatalogBuilder builder,
+        Func<IServiceProvider> services,
+        IEnumerable<Assembly> assemblies,
+        IEnumerable<Type> baseTypes,
+        Action<HangfireWorkflowTestRegistrationOptions>? configure = null)
+    {
+        ThrowIfNull(builder);
+        ThrowIfNull(services);
+        ThrowIfNull(assemblies);
+        ThrowIfNull(baseTypes);
+
+        var bases = baseTypes.ToArray();
+        if (bases.Length == 0 || bases.Any(static type => type is null))
+        {
+            throw new ArgumentException("At least one base type is required, and base types must not be null.", nameof(baseTypes));
+        }
+
+        var assemblyList = assemblies.ToArray();
+        if (assemblyList.Any(static assembly => assembly is null))
+        {
+            throw new ArgumentException("Assemblies must not contain null values.", nameof(assemblies));
+        }
+
+        var options = new HangfireWorkflowTestRegistrationOptions { ExpandOptions = true, FailOnUnsuccessful = true };
+        configure?.Invoke(options);
+        Validate(options);
+
+        var provider = new Lazy<IServiceProvider>(() => services() ?? throw new InvalidOperationException("The service provider factory returned null."));
+        var candidates = new List<(Type JobType, MethodInfo Method, Type? OptionsType)>();
+        foreach (var jobType in GetLoadableTypes(assemblyList, options).Where(IsConcreteClosedClass).Distinct())
+        {
+            if (!bases.Any(baseType => DerivesFrom(jobType, baseType)))
+            {
+                continue;
+            }
+
+            if (options.Exclude?.Invoke(jobType) == true)
+            {
+                Report(options, jobType, "The job type was excluded by the configured predicate.", HangfireJobDiscoveryDisposition.Skipped);
+                continue;
+            }
+
+            var selection = HangfireAttributeJobDiscovery.SelectExecutionMethod(jobType, null, options.MethodSelector);
+            if (selection.Method is null)
+            {
+                Report(options, jobType, selection.Reason!, HangfireJobDiscoveryDisposition.Skipped, failInStrictMode: true);
+                continue;
+            }
+
+            if (selection.MultipleCandidates)
+            {
+                Report(options, jobType, selection.Reason!, failInStrictMode: true);
+            }
+
+            candidates.Add((jobType, selection.Method, selection.OptionsType));
+        }
+
+        foreach (var (jobType, method, optionsType) in candidates
+                     .OrderBy(candidate => NormalizeName(options.NameFactory?.Invoke(candidate.JobType) ?? ToKebabCase(candidate.JobType.Name), options.Category), StringComparer.Ordinal)
+                     .ThenBy(candidate => candidate.JobType.FullName, StringComparer.Ordinal))
+        {
+            var name = options.NameFactory?.Invoke(jobType) ?? ToKebabCase(jobType.Name);
+            var runner = new WorkflowTestRunner(provider, jobType, method, options);
+            Delegate implementation = optionsType is null
+                ? (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync
+                : (Delegate)CreateWorkflowTestDelegateMethod.MakeGenericMethod(optionsType).Invoke(null, [runner])!;
+
+            builder.Add(name, $"Runs {jobType.FullName ?? jobType.Name} directly and captures its log transcript.", implementation, registration => ConfigureRegistration(registration, options, optionsType));
+
+
+            Report(options, jobType, "The job type was registered.", HangfireJobDiscoveryDisposition.Registered, method.Name, name);
+        }
+
+        return builder;
+    }
+
+    private static void ConfigureRegistration(OperationRegistrationOptions registration, HangfireWorkflowTestRegistrationOptions options, Type? optionsType)
+    {
+        registration.Category = options.Category;
+        registration.SafetyLevel = options.SafetyLevel;
+        if (optionsType is not null && options.ExpandOptions && OperationRegistrationOptions.CanExpand(optionsType))
+        {
+            registration.ExpandedParameters.Add(WorkflowOptionsParameterName);
+        }
+    }
+
+    private const string WorkflowOptionsParameterName = "workflowOptions";
+
+    private static bool DerivesFrom(Type type, Type baseType)
+    {
+        if (!baseType.IsGenericTypeDefinition)
+        {
+            return baseType.IsAssignableFrom(type);
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == baseType)
+            {
+                return true;
+            }
+        }
+
+        return baseType.IsInterface
+            && type.GetInterfaces().Any(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == baseType);
     }
 
     private static readonly MethodInfo CreateWorkflowTestDelegateMethod =
@@ -490,25 +610,65 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         }
     }
 
-    private sealed class WorkflowTestRunner(IServiceProvider services, Type jobType, MethodInfo method, HangfireWorkflowTestRegistrationOptions options)
+    private sealed class WorkflowTestRunner
     {
+        private readonly Lazy<IServiceProvider> _services;
+        private readonly Type _jobType;
+        private readonly MethodInfo _method;
+        private readonly HangfireWorkflowTestRegistrationOptions _options;
+
+        public WorkflowTestRunner(IServiceProvider services, Type jobType, MethodInfo method, HangfireWorkflowTestRegistrationOptions options)
+            : this(new Lazy<IServiceProvider>(() => services), jobType, method, options)
+        {
+        }
+
+        public WorkflowTestRunner(Lazy<IServiceProvider> services, Type jobType, MethodInfo method, HangfireWorkflowTestRegistrationOptions options)
+        {
+            _services = services;
+            _jobType = jobType;
+            _method = method;
+            _options = options;
+        }
+
         public Task<HangfireWorkflowTestResult> RunAsync(CancellationToken cancellationToken) => RunAsync<object?>(null, cancellationToken);
 
         public async Task<HangfireWorkflowTestResult> RunAsync<TOptions>(TOptions workflowOptions, CancellationToken cancellationToken)
         {
-            var transcript = new StringBuilder();
+            var result = await RunCoreAsync(workflowOptions, cancellationToken).ConfigureAwait(false);
+            if (!_options.FailOnUnsuccessful || result.Status == HangfireWorkflowTestStatus.Succeeded)
+            {
+                return result;
+            }
+
+            if (result.Status == HangfireWorkflowTestStatus.Cancelled)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            throw new HangfireWorkflowTestFailedException(result);
+        }
+
+        private async Task<HangfireWorkflowTestResult> RunCoreAsync<TOptions>(TOptions workflowOptions, CancellationToken cancellationToken)
+        {
+            var jobType = _jobType;
+            var options = _options;
+            var transcript = new List<HangfireWorkflowTranscriptEntry>();
             using var loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(new TranscriptLoggerProvider(transcript)));
             using var timeout = new CancellationTokenSource(options.Timeout);
             using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             using var performContext = SyntheticPerformContextFactory.Create(linkedCancellation.Token, jobType.FullName ?? jobType.Name);
-            var scope = new WorkflowTestServiceProvider(services, loggerFactory, performContext);
             var stopwatch = Stopwatch.StartNew();
             HangfireWorkflowTestStatus status;
             string? error = null;
+            AsyncServiceScope? serviceScope = null;
 
             try
             {
+                var root = _services.Value;
+                serviceScope = root.GetService<IServiceScopeFactory>()?.CreateAsyncScope();
+                var scope = new WorkflowTestServiceProvider(serviceScope?.ServiceProvider ?? root, loggerFactory, performContext);
                 var job = scope.GetService(jobType) ?? ActivatorUtilities.CreateInstance(scope, jobType);
+                var method = _method;
                 var arguments = method.GetParameters().Length == 1
                     ? [linkedCancellation.Token]
                     : new object?[] { workflowOptions, linkedCancellation.Token };
@@ -540,22 +700,34 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 status = HangfireWorkflowTestStatus.Failed;
                 error = actual.ToString();
             }
+            finally
+            {
+                if (serviceScope is { } created)
+                {
+                    await created.DisposeAsync().ConfigureAwait(false);
+                }
+            }
 
             stopwatch.Stop();
-            var transcriptText = transcript.ToString();
-            var artifactPath = WriteArtifact(transcriptText);
-            return new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, transcriptText, artifactPath, error);
+            HangfireWorkflowTranscriptEntry[] entries;
+            lock (transcript)
+            {
+                entries = transcript.ToArray();
+            }
+
+            var result = new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, null, error, entries);
+            return result with { ArtifactPath = WriteArtifact(result.TranscriptText) };
         }
 
         private string? WriteArtifact(string transcript)
         {
-            if (string.IsNullOrWhiteSpace(options.ArtifactDirectory))
+            if (_options.ArtifactDirectory is not { } directory || string.IsNullOrWhiteSpace(directory))
             {
                 return null;
             }
 
-            Directory.CreateDirectory(options.ArtifactDirectory);
-            var path = Path.Combine(options.ArtifactDirectory, $"{ToKebabCase(jobType.Name)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.log");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory,  $"{ToKebabCase(_jobType.Name)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.log");
             File.WriteAllText(path, transcript);
             return path;
         }
@@ -599,34 +771,50 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 return performContext.JobCancellationToken.ShutdownToken;
             }
 
+            // ActivatorUtilities consults IServiceProviderIsService when choosing a constructor; report the substituted
+            // types as services so a constructor taking PerformContext is not passed over.
+            if (serviceType == typeof(IServiceProviderIsService) && inner.GetService(serviceType) is IServiceProviderIsService isService)
+            {
+                return new SubstitutedServices(isService);
+            }
+
             return inner.GetService(serviceType);
         }
     }
 
-    private sealed class TranscriptLoggerProvider(StringBuilder transcript) : ILoggerProvider
+    private sealed class SubstitutedServices(IServiceProviderIsService inner) : IServiceProviderIsService
     {
-        private readonly object _lock = new();
+        public bool IsService(Type serviceType) =>
+            serviceType == typeof(ILoggerFactory)
+            || serviceType == typeof(PerformContext)
+            || serviceType == typeof(IJobCancellationToken)
+            || serviceType == typeof(CancellationToken)
+            || (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(ILogger<>))
+            || inner.IsService(serviceType);
+    }
 
-        public ILogger CreateLogger(string categoryName) => new TranscriptLogger(categoryName, transcript, _lock);
+    private sealed class TranscriptLoggerProvider(List<HangfireWorkflowTranscriptEntry> transcript) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new TranscriptLogger(categoryName, transcript);
         public void Dispose() { }
     }
 
-    private sealed class TranscriptLogger(string categoryName, StringBuilder transcript, object transcriptLock) : ILogger
+    private sealed class TranscriptLogger(string categoryName, List<HangfireWorkflowTranscriptEntry> transcript) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            lock (transcriptLock)
+            var message = formatter(state, exception);
+            var entry = new HangfireWorkflowTranscriptEntry(
+                DateTimeOffset.UtcNow,
+                logLevel.ToString(),
+                categoryName,
+                exception is null ? message : message + Environment.NewLine + exception);
+            lock (transcript)
             {
-                transcript.Append(DateTimeOffset.UtcNow.ToString("O"))
-                    .Append(' ').Append(logLevel).Append(' ').Append(categoryName).Append(": ")
-                    .AppendLine(formatter(state, exception));
-                if (exception is not null)
-                {
-                    transcript.AppendLine(exception.ToString());
-                }
+                transcript.Add(entry);
             }
         }
     }

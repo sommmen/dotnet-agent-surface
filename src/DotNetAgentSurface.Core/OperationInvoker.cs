@@ -262,28 +262,28 @@ public sealed class OperationInvoker
         IServiceProvider services)
     {
         var inputValues = inputs ?? new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-        var arguments = new object?[operation.Parameters.Count];
+        var arguments = new object?[operation.MethodParameters.Count];
 
-        for (var index = 0; index < operation.Parameters.Count; index++)
+        for (var index = 0; index < operation.MethodParameters.Count; index++)
         {
-            var parameter = operation.Parameters[index];
+            var parameter = operation.MethodParameters[index];
             if (parameter.IsAmbient)
             {
                 arguments[index] = ResolveAmbient(parameter, operation, cancellationToken, context, services);
                 continue;
             }
 
+            if (operation.Expansions.TryGetValue(parameter.Name, out var expansion))
+            {
+                arguments[index] = expansion.Compose(operation, member => TryGetValue(inputValues, member.Name, out var memberValue)
+                    ? (true, Deserialize(operation, member, memberValue))
+                    : (false, null));
+                continue;
+            }
+
             if (TryGetValue(inputValues, parameter.Name, out var value))
             {
-                try
-                {
-                    arguments[index] = value.Deserialize(parameter.ParameterType, _jsonOptions);
-                }
-                catch (JsonException exception)
-                {
-                    throw new OperationBindingException($"Input '{parameter.Name}' is invalid for operation '{operation.Name}': {exception.Message}");
-                }
-
+                arguments[index] = Deserialize(operation, parameter, value);
                 continue;
             }
 
@@ -303,6 +303,18 @@ public sealed class OperationInvoker
         }
 
         return arguments;
+    }
+
+    private object? Deserialize(OperationDescriptor operation, OperationParameterDescriptor parameter, JsonElement value)
+    {
+        try
+        {
+            return value.Deserialize(parameter.ParameterType, _jsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            throw new OperationBindingException($"Input '{parameter.Name}' is invalid for operation '{operation.Name}': {exception.Message}");
+        }
     }
 
     private static object? ResolveAmbient(

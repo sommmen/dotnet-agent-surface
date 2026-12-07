@@ -635,9 +635,17 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         public async Task<HangfireWorkflowTestResult> RunAsync<TOptions>(TOptions workflowOptions, CancellationToken cancellationToken)
         {
             var result = await RunCoreAsync(workflowOptions, cancellationToken).ConfigureAwait(false);
-            return _options.FailOnUnsuccessful && result.Status != HangfireWorkflowTestStatus.Succeeded
-                ? throw new HangfireWorkflowTestFailedException(result)
-                : result;
+            if (!_options.FailOnUnsuccessful || result.Status == HangfireWorkflowTestStatus.Succeeded)
+            {
+                return result;
+            }
+
+            if (result.Status == HangfireWorkflowTestStatus.Cancelled)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            throw new HangfireWorkflowTestFailedException(result);
         }
 
         private async Task<HangfireWorkflowTestResult> RunCoreAsync<TOptions>(TOptions workflowOptions, CancellationToken cancellationToken)

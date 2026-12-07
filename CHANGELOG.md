@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Fixed (skill line endings)
+
+- Skill `generate` now writes LF line endings on every OS. Before, it used the platform newline, which was CRLF on Windows. Skill `check` now ignores CRLF versus LF, both in the generated files and in the authored-region merge. A skill checked out with `eol=lf` or `core.autocrlf` no longer reports stale, so builds with `AgentSurfaceSkillCheck=true` stop failing.
+
 ### Added (hand-written skill guidance and job descriptions)
 
 - A generated `SKILL.md` can now hold hand-written guidance. `generate` keeps the text between `<!-- agent-surface:authored -->` and `<!-- /agent-surface:authored -->` verbatim, and `check` ignores it. It does the same for a frontmatter `description:` line that ends with `# agent-surface:authored`. The first `generate` adds an empty region after the introduction. An unterminated or repeated region makes `generate` exit 1 without writing. See [docs/development/skill-generation.md](docs/development/skill-generation.md#hand-written-content-in-skillmd).

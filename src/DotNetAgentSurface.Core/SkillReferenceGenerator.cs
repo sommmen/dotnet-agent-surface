@@ -74,10 +74,10 @@ public sealed class SkillReferenceGenerator
         var effectiveOptions = options ?? DefaultOptions(outputDirectory);
 
         var skillPath = Path.Combine(outputDirectory, "SKILL.md");
-        var skill = RenderSkill(catalog, effectiveOptions);
+        var skill = NormalizeLineEndings(RenderSkill(catalog, effectiveOptions));
         if (File.Exists(skillPath))
         {
-            skill = SkillAuthoredContent.Merge(skill, File.ReadAllText(skillPath));
+            skill = SkillAuthoredContent.Merge(skill, ReadNormalized(skillPath));
         }
 
         var referenceDirectory = Path.Combine(outputDirectory, "references");
@@ -104,16 +104,16 @@ public sealed class SkillReferenceGenerator
             }
         }
 
-        File.WriteAllText(skillPath, skill, new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(referenceDirectory, "commands.md"), RenderCommandsReference(catalog, effectiveOptions), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(referenceDirectory, "schemas.json"), RenderSchemas(catalog), new UTF8Encoding(false));
+        WriteNormalized(skillPath, skill);
+        WriteNormalized(Path.Combine(referenceDirectory, "commands.md"), RenderCommandsReference(catalog, effectiveOptions));
+        WriteNormalized(Path.Combine(referenceDirectory, "schemas.json"), RenderSchemas(catalog));
 
         foreach (var relativePath in expectedFiles.Where(static path => path.StartsWith("references/commands/", StringComparison.OrdinalIgnoreCase)))
         {
             var fullPath = Path.Combine(outputDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
             var directory = Path.GetDirectoryName(fullPath)!;
             Directory.CreateDirectory(directory);
-            File.WriteAllText(fullPath, RenderCategoryFile(catalog, effectiveOptions, relativePath), new UTF8Encoding(false));
+            WriteNormalized(fullPath, RenderCategoryFile(catalog, effectiveOptions, relativePath));
         }
     }
 
@@ -133,7 +133,7 @@ public sealed class SkillReferenceGenerator
             return false;
         }
 
-        if (!SkillAuthoredContent.GeneratedPartsEqual(File.ReadAllText(Path.Combine(outputDirectory, "SKILL.md")), RenderSkill(catalog, effectiveOptions)))
+        if (!SkillAuthoredContent.GeneratedPartsEqual(ReadNormalized(Path.Combine(outputDirectory, "SKILL.md")), NormalizeLineEndings(RenderSkill(catalog, effectiveOptions))))
         {
             return false;
         }
@@ -155,7 +155,7 @@ public sealed class SkillReferenceGenerator
                     _ => throw new InvalidOperationException($"Unexpected file '{relativePath}'.")
                 };
 
-                if (File.ReadAllText(fullPath) != expectedContent)
+                if (ReadNormalized(fullPath) != NormalizeLineEndings(expectedContent))
                 {
                     return false;
                 }
@@ -163,7 +163,7 @@ public sealed class SkillReferenceGenerator
             else if (relativePath.StartsWith("references/commands/", StringComparison.OrdinalIgnoreCase))
             {
                 var expectedContent = RenderCategoryFile(catalog, effectiveOptions, relativePath);
-                if (File.ReadAllText(fullPath) != expectedContent)
+                if (ReadNormalized(fullPath) != NormalizeLineEndings(expectedContent))
                 {
                     return false;
                 }
@@ -276,7 +276,7 @@ public sealed class SkillReferenceGenerator
 
         builder.AppendLine();
         builder.AppendLine("See [references/commands.md](references/commands.md) for the full generated reference.");
-        return builder.ToString().TrimEnd() + Environment.NewLine;
+        return builder.ToString().TrimEnd() + "\n";
     }
 
     private static string RenderCommandsReference(OperationCatalog catalog, SkillGenerationOptions options)
@@ -295,7 +295,7 @@ public sealed class SkillReferenceGenerator
             builder.AppendLine($"- [{group.Title}]({GetCommandReferenceLink(group.Category)}) — {group.Operations.Count} operation{(group.Operations.Count == 1 ? string.Empty : "s")}");
         }
 
-        return builder.ToString().TrimEnd() + Environment.NewLine;
+        return builder.ToString().TrimEnd() + "\n";
     }
 
     private static string RenderFullCommands(OperationCatalog catalog, SkillGenerationOptions options)
@@ -347,7 +347,7 @@ public sealed class SkillReferenceGenerator
             builder.AppendLine();
         }
 
-        return builder.ToString().TrimEnd() + Environment.NewLine;
+        return builder.ToString().TrimEnd() + "\n";
     }
 
     private static string RenderCategoryFile(OperationCatalog catalog, SkillGenerationOptions options, string relativePath)
@@ -403,7 +403,7 @@ public sealed class SkillReferenceGenerator
             builder.AppendLine();
         }
 
-        return builder.ToString().TrimEnd() + Environment.NewLine;
+        return builder.ToString().TrimEnd() + "\n";
     }
 
     /// <summary>
@@ -435,7 +435,7 @@ public sealed class SkillReferenceGenerator
             static operation => operation.Name,
             operation => _schemaGenerator.GenerateInputSchema(operation).RootElement.Clone(),
             StringComparer.Ordinal);
-        return JsonSerializer.Serialize(schemas, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
+        return JsonSerializer.Serialize(schemas, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
     private static bool ShouldShard(OperationCatalog catalog, int threshold)
@@ -554,6 +554,13 @@ public sealed class SkillReferenceGenerator
         var relativeUri = rootUri.MakeRelativeUri(candidateUri);
         return Uri.UnescapeDataString(relativeUri.ToString()).Replace('/', Path.DirectorySeparatorChar);
     }
+
+    // Output is always LF so a checkout under any core.autocrlf or .gitattributes eol setting stays current; reads accept CRLF.
+    internal static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static string ReadNormalized(string path) => NormalizeLineEndings(File.ReadAllText(path));
+
+    private static void WriteNormalized(string path, string content) => File.WriteAllText(path, NormalizeLineEndings(content), new UTF8Encoding(false));
 
     private static string EscapeYaml(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 }

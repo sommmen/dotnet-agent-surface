@@ -236,6 +236,9 @@ Plan:
 - All ordering (categories, operations within a category, parameters within
   an operation) continues to follow the catalog's already-deterministic
   ordering; no new sort logic is introduced, only new grouping.
+- Every generated file uses LF line endings on every OS. `check` treats CRLF
+  and LF as equal, so a committed skill stays current whatever the checkout's
+  `core.autocrlf` or `.gitattributes` `eol` setting.
 
 ## Hand-written content in `SKILL.md`
 

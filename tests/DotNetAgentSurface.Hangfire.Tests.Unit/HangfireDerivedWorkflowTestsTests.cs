@@ -26,6 +26,34 @@ public sealed class HangfireDerivedWorkflowTestsTests
             .ExecuteAsync(args, TestContext.Current.CancellationToken);
 
     [Fact]
+    public void Description_factory_sets_job_descriptions_and_falls_back_to_the_default_text()
+    {
+        var xmlPath = Path.Combine(Path.GetTempPath(), $"jobs-{Guid.NewGuid():N}.xml");
+        File.WriteAllText(xmlPath,
+            $"<doc><members><member name=\"T:{typeof(IndexProductsJob).FullName}\"><summary>\n  Rebuilds the product\n  search index.\n</summary></member></members></doc>");
+        try
+        {
+            var documentation = new XmlOperationDocumentationSource(xmlPath);
+            var catalog = new OperationCatalogBuilder()
+                .RegisterDerivedWorkflowTests(() => throw new InvalidOperationException("not needed"), [typeof(ShopJobBase<>).Assembly], BaseTypes, options =>
+                {
+                    options.Category = "jobs";
+                    options.DescriptionFactory = documentation.GetSummary;
+                })
+                .Build();
+
+            Assert.Equal("Rebuilds the product search index.", catalog.Operations.Single(static operation => operation.Name == "index-products-job").Description);
+            Assert.Equal(
+                $"Runs {typeof(IndexStoreProductsJob).FullName} directly and captures its log transcript.",
+                catalog.Operations.Single(static operation => operation.Name == "index-store-products-job").Description);
+        }
+        finally
+        {
+            File.Delete(xmlPath);
+        }
+    }
+
+    [Fact]
     public void Discovers_concrete_subclasses_of_open_generic_bases_without_markers()
     {
         var catalog = BuildCatalog(() => throw new InvalidOperationException("not needed"));

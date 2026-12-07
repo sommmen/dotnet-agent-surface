@@ -64,6 +64,17 @@ public sealed class XmlOperationDocumentationSource : IOperationDocumentationSou
 
     public static XmlOperationDocumentationSource ProbeAppBaseDirectory() => new();
 
+    /// <summary>
+    /// Returns the normalized <c>&lt;summary&gt;</c> of <paramref name="type"/>, or <see langword="null"/> when the type has no
+    /// XML documentation in the configured or probed files.
+    /// </summary>
+    public string? GetSummary(Type type)
+    {
+        Guard.ThrowIfNull(type);
+        var id = "T:" + (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName?.Replace('+', '.');
+        return GetMembers(type.Assembly).TryGetValue(id, out var member) ? DocumentationText.Normalize(member.Element("summary")) : null;
+    }
+
     public OperationDocumentation? GetDocumentation(MethodInfo method)
     {
         Guard.ThrowIfNull(method);

@@ -109,11 +109,24 @@ internal sealed class ParameterExpansion
             }
 
             var isNullable = NullabilityReader.IsNullable(property);
-            var defaultValue = defaults is null ? null : property.GetValue(defaults);
-            // Without a probe instance the initializers are unknown, so only an explicit `required` member is required.
+            var probed = defaults is not null;
+            object? defaultValue = null;
+            if (probed)
+            {
+                try
+                {
+                    defaultValue = property.GetValue(defaults);
+                }
+                catch (TargetInvocationException)
+                {
+                    probed = false;
+                }
+            }
+
+            // Without a probed value the initializers are unknown, so only an explicit `required` member is required.
             var isRequired = property.GetCustomAttributesData().Any(static attribute => attribute.AttributeType.FullName == RequiredMemberAttributeName)
-                || (defaults is not null && !isNullable && defaultValue is null && !property.PropertyType.IsValueType)
-                || (defaults is not null && HasNoInitializer(property.PropertyType, defaultValue));
+                || (probed && !isNullable && defaultValue is null && !property.PropertyType.IsValueType)
+                || (probed && HasNoInitializer(property.PropertyType, defaultValue));
             propertyMembers.Add((
                 new OperationParameterDescriptor(
                     ToParameterName(property.Name),

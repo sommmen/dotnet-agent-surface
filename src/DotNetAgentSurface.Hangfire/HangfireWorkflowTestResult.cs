@@ -5,13 +5,23 @@ namespace DotNetAgentSurface.Hangfire;
 /// <summary>
 /// The captured outcome of a direct Hangfire workflow test.
 /// </summary>
+/// <remarks>
+/// <see cref="Transcript"/> is the last member and a list of entries, so the CLI's TOON output shows it as a table with one
+/// row per log entry, and JSON output as an array. Use <see cref="TranscriptText"/> for the plain-text form.
+/// </remarks>
 public sealed record HangfireWorkflowTestResult(
     string Job,
     HangfireWorkflowTestStatus Status,
     TimeSpan Elapsed,
-    string Transcript,
     string? ArtifactPath,
-    string? Error);
+    string? Error,
+    IReadOnlyList<HangfireWorkflowTranscriptEntry> Transcript)
+{
+    /// <summary>Gets the transcript as text, one entry per line, as written to the artifact file.</summary>
+    [JsonIgnore]
+    public string TranscriptText =>
+        string.Concat(Transcript.Select(static entry => entry + Environment.NewLine));
+}
 
 /// <summary>
 /// Describes how a direct Hangfire workflow test ended.

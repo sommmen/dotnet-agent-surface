@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Breaking changes (workflow-test transcript)
+
+- `HangfireWorkflowTestResult.Transcript` is now `IReadOnlyList<HangfireWorkflowTranscriptEntry>` (`Timestamp`, `Level`, `Category`, `Message`) instead of one string, and it moved to the last constructor parameter: `(Job, Status, Elapsed, ArtifactPath, Error, Transcript)`. TOON output shows the transcript as a table with one row per log entry instead of one string with escaped `\r\n`. With `--output json` it is an array of entry objects instead of a string. **Migration:** read `TranscriptText` for the old single string, and pass the constructor arguments in the new order.
+
 ### Added (run every job of your own base types in-process)
 
 - `OperationCatalogBuilder.RegisterDerivedWorkflowTests(Func<IServiceProvider> services, assemblies, baseTypes, configure)` in `DotNetAgentSurface.Hangfire` registers a workflow-test operation for every concrete subclass of the given base types. Open generic definitions such as `typeof(JobBase<>)` are supported, and the job types need no marker attribute or interface. It calls the public `ExecuteAsync(CancellationToken)` or `ExecuteAsync(TOptions, CancellationToken)` and ignores non-public overloads. The service factory runs lazily on the first run, so `--help` and `skill generate` never build the graph. See [docs/hangfire.md](docs/hangfire.md#running-every-job-of-your-own-base-types-in-process).

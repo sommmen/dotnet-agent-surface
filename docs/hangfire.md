@@ -144,15 +144,19 @@ var result = SkillGeneratorCommand.CanHandle(args)
     ? await SkillGeneratorCommand.ExecuteAsync(args, catalog)
     : await new OperationCommandLineAdapter(
             catalog,
-            new OperationInvoker(new ServiceCollection().BuildServiceProvider(), policies: [new DangerousOperationConfirmationPolicy()]))
+            new OperationInvoker(new ServiceCollection().BuildServiceProvider(), policies: [new DangerousOperationConfirmationPolicy()]),
+            new ToonAgentOutputRenderer())
         .ExecuteAsync(args);
 ```
+
+Pass `ToonAgentOutputRenderer` to get TOON output by default and the `--output`, `--fields` and `--full` options. An adapter built without a renderer keeps its older behaviour and prints raw JSON.
 
 - **Execution method.** The operation calls the one public `Execute`/`ExecuteAsync` method shaped `(CancellationToken)` or `(TOptions, CancellationToken)`. It ignores non-public overloads, such as a `protected abstract ExecuteAsync(JobContext, CancellationToken)` that subclasses implement. Operation names are kebab-cased type names (`IndexProductsJob` becomes `index-products-job`). Abstract and open generic types are skipped.
 - **Options become flags.** Each constructor parameter and public settable property of `TOptions` becomes its own input. `record StoreOptions(Guid StoreId, bool DryRun = true)` gives `--store-id <guid>` and `--dry-run`, and the MCP input schema is flat in the same way. A member is required when it is non-nullable and has no default value; a missing required member is a usage error (exit 2).
 - **Lazy services.** The factory runs once, on the first job run. `--help` and `skill generate` never build the service graph.
 - **One scope per run.** Each run creates an `AsyncServiceScope` from the provider's `IServiceScopeFactory` and resolves the job from it, so scoped services such as an EF Core `DbContext` work under `ValidateScopes`. The scope is disposed when the run ends. On top of the scope, each run supplies a synthesized `PerformContext` (Hangfire.Console `WriteLine` and `WriteProgressBar` work on it), `IJobCancellationToken`, `ILogger<T>` and `ILoggerFactory`.
 - **Failure exits 1.** When the run does not succeed, the operation throws `HangfireWorkflowTestFailedException`. Its message lists the status, elapsed time, error and transcript, and the CLI writes it to standard error and exits 1. A successful run returns `HangfireWorkflowTestResult`, whose `Status` serializes as text.
+- **Transcript as entries.** `HangfireWorkflowTestResult.Transcript` is a list of `HangfireWorkflowTranscriptEntry` (`Timestamp`, `Level`, `Category`, `Message`), and it is the last member. TOON shows it as a table with one row per log entry, and `--output json` as an array of objects. `TranscriptText` returns the whole transcript as one string, one line per entry.
 
 `ExpandOptions` and `FailOnUnsuccessful` on `HangfireWorkflowTestRegistrationOptions` default to `true` for this method only. Set them to `false` in `configure` to get one JSON-valued `--workflow-options` input and a returned result instead. The other workflow-test registration methods keep `false` as their default, but you can opt them in with the same two properties.
 

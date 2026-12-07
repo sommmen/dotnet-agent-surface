@@ -644,7 +644,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         {
             var jobType = _jobType;
             var options = _options;
-            var transcript = new StringBuilder();
+            var transcript = new List<HangfireWorkflowTranscriptEntry>();
             using var loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(new TranscriptLoggerProvider(transcript)));
             using var timeout = new CancellationTokenSource(options.Timeout);
             using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -701,9 +701,14 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             }
 
             stopwatch.Stop();
-            var transcriptText = transcript.ToString();
-            var artifactPath = WriteArtifact(transcriptText);
-            return new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, transcriptText, artifactPath, error);
+            HangfireWorkflowTranscriptEntry[] entries;
+            lock (transcript)
+            {
+                entries = transcript.ToArray();
+            }
+
+            var result = new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, null, error, entries);
+            return result with { ArtifactPath = WriteArtifact(result.TranscriptText) };
         }
 
         private string? WriteArtifact(string transcript)
@@ -780,30 +785,28 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             || inner.IsService(serviceType);
     }
 
-    private sealed class TranscriptLoggerProvider(StringBuilder transcript) : ILoggerProvider
+    private sealed class TranscriptLoggerProvider(List<HangfireWorkflowTranscriptEntry> transcript) : ILoggerProvider
     {
-        private readonly object _lock = new();
-
-        public ILogger CreateLogger(string categoryName) => new TranscriptLogger(categoryName, transcript, _lock);
+        public ILogger CreateLogger(string categoryName) => new TranscriptLogger(categoryName, transcript);
         public void Dispose() { }
     }
 
-    private sealed class TranscriptLogger(string categoryName, StringBuilder transcript, object transcriptLock) : ILogger
+    private sealed class TranscriptLogger(string categoryName, List<HangfireWorkflowTranscriptEntry> transcript) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            lock (transcriptLock)
+            var message = formatter(state, exception);
+            var entry = new HangfireWorkflowTranscriptEntry(
+                DateTimeOffset.UtcNow,
+                logLevel.ToString(),
+                categoryName,
+                exception is null ? message : message + Environment.NewLine + exception);
+            lock (transcript)
             {
-                transcript.Append(DateTimeOffset.UtcNow.ToString("O"))
-                    .Append(' ').Append(logLevel).Append(' ').Append(categoryName).Append(": ")
-                    .AppendLine(formatter(state, exception));
-                if (exception is not null)
-                {
-                    transcript.AppendLine(exception.ToString());
-                }
+                transcript.Add(entry);
             }
         }
     }

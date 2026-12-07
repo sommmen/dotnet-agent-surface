@@ -35,7 +35,7 @@ public sealed class HangfireWorkflowTestFailedException : OperationException
         lines.Add("error:");
         lines.Add(result.Error ?? "(none)");
         lines.Add("transcript:");
-        lines.Add(string.IsNullOrEmpty(result.Transcript) ? "(empty)" : result.Transcript.TrimEnd());
+        lines.Add(result.Transcript.Count == 0 ? "(empty)" : result.TranscriptText.TrimEnd());
         return string.Join(Environment.NewLine, lines);
     }
 }

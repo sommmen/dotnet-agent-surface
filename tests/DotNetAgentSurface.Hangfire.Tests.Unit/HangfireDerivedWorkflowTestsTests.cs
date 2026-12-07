@@ -204,6 +204,48 @@ public sealed class HangfireDerivedWorkflowTestsTests
     }
 
     [Fact]
+    public async Task Toon_output_renders_the_transcript_as_one_row_per_log_entry()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(() => services);
+        var adapter = new OperationCommandLineAdapter(
+            catalog,
+            new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy()]),
+            new ToonAgentOutputRenderer());
+
+        var result = await adapter.ExecuteAsync(["jobs", "index-products-job", "--confirm"], TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Contains("Status: Succeeded", result.Output);
+        Assert.DoesNotContain("\\r\\n", result.Output);
+        Assert.DoesNotContain("\\n", result.Output);
+        var lines = result.Output.Split('\n');
+        var header = Assert.Single(lines, static line => line.StartsWith("Transcript[3]{"));
+        Assert.All(["Timestamp", "Level", "Category", "Message"], field => Assert.Contains(field, header));
+        Assert.Contains(lines, static line => line.Contains("Information") && line.Contains("Starting background job IndexProductsJob"));
+        Assert.Contains(lines, static line => line.Contains("Finished background job IndexProductsJob"));
+        Assert.StartsWith("Transcript[", lines.Last(static line => !line.StartsWith(' ') && line.Length > 0));
+    }
+
+    [Fact]
+    public async Task Json_output_renders_the_transcript_as_an_array_of_entries()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(() => services);
+
+        var result = await RunAsync(catalog, services, "jobs", "index-products-job", "--confirm", "--output", "json");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        using var document = JsonDocument.Parse(result.Output);
+        var transcript = document.RootElement.GetProperty("Transcript");
+        Assert.Equal(JsonValueKind.Array, transcript.ValueKind);
+        var first = transcript[0];
+        Assert.Equal("Information", first.GetProperty("Level").GetString());
+        Assert.Contains("Starting background job IndexProductsJob", first.GetProperty("Message").GetString());
+        Assert.EndsWith("IndexProductsJob", first.GetProperty("Category").GetString());
+    }
+
+    [Fact]
     public void Rejects_an_empty_base_type_list()
     {
         Assert.Throws<ArgumentException>(() => new OperationCatalogBuilder()

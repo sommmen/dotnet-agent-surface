@@ -36,7 +36,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
         Assert.True(invocation.Succeeded);
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.True(result.Status == HangfireWorkflowTestStatus.Succeeded, result.Error);
-        Assert.Contains("hello from job", result.Transcript);
+        Assert.Contains("hello from job", result.TranscriptText);
         Assert.Null(result.Error);
         Assert.Null(result.ArtifactPath);
     }
@@ -58,7 +58,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
         Assert.True(invocation.Succeeded);
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("agent says hi", result.Transcript);
+        Assert.Contains("agent says hi", result.TranscriptText);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
 
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("injected-value", result.Transcript);
+        Assert.Contains("injected-value", result.TranscriptText);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
 
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("job id", result.Transcript);
+        Assert.Contains("job id", result.TranscriptText);
     }
 
     [Fact]
@@ -108,8 +108,8 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
 
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("job id", result.Transcript);
-        Assert.Contains("injected-value", result.Transcript);
+        Assert.Contains("job id", result.TranscriptText);
+        Assert.Contains("injected-value", result.TranscriptText);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
 
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("shutdown requested: False", result.Transcript);
+        Assert.Contains("shutdown requested: False", result.TranscriptText);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
             Assert.NotNull(result.ArtifactPath);
             Assert.True(File.Exists(result.ArtifactPath));
             var contents = await File.ReadAllTextAsync(result.ArtifactPath, TestContext.Current.CancellationToken);
-            Assert.Equal(result.Transcript, contents);
+            Assert.Equal(result.TranscriptText, contents);
         }
         finally
         {
@@ -332,7 +332,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
         Assert.True(result.Status == HangfireWorkflowTestStatus.Succeeded, result.Error);
         
         // Verify all expected log lines are present and the transcript is well-formed (not corrupted).
-        var transcript = result.Transcript;
+        var transcript = result.TranscriptText;
         Assert.NotEmpty(transcript);
         // Each line should contain a timestamp and thread ID marker; if StringBuilder wasn't thread-safe,
         // lines would be interleaved/corrupted and this assertion would fail.
@@ -360,7 +360,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
         Assert.True(invocation.Succeeded);
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("hello from attribute job", result.Transcript);
+        Assert.Contains("hello from attribute job", result.TranscriptText);
     }
 
     [Fact]
@@ -382,7 +382,7 @@ public sealed class HangfireWorkflowTestCatalogBuilderExtensionsTests
         Assert.True(invocation.Succeeded);
         var result = Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
         Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
-        Assert.Contains("agent options hi", result.Transcript);
+        Assert.Contains("agent options hi", result.TranscriptText);
     }
 
     [Fact]

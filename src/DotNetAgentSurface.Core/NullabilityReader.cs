@@ -58,6 +58,26 @@ internal static class NullabilityReader
         return IsNullableFromContext(property);
     }
 
+    public static bool IsNullable(FieldInfo field)
+    {
+        if (Nullable.GetUnderlyingType(field.FieldType) is not null)
+        {
+            return true;
+        }
+
+        if (field.FieldType.IsValueType)
+        {
+            return false;
+        }
+
+        if (TryReadNullableFlag(field.GetCustomAttributesData(), out var isNullable))
+        {
+            return isNullable;
+        }
+
+        return IsNullableFromContext(field);
+    }
+
     private static bool IsNullableFromContext(MemberInfo? member)
     {
         for (var current = member; current is not null; current = current.DeclaringType)

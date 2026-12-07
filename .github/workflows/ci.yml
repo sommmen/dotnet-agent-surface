@@ -44,8 +44,11 @@ jobs:
       - name: Build
         run: dotnet build DotNetAgentSurface.slnx --no-restore --configuration Release
 
-      - name: Run tests
-        run: dotnet test DotNetAgentSurface.slnx --no-build --no-restore --configuration Release --verbosity normal --report-gh
+      - name: Run unit tests
+        run: dotnet test --solution DotNetAgentSurface.Tests.Unit.slnf --no-build --no-restore --configuration Release --verbosity normal --report-gh
+
+      - name: Run integration tests
+        run: dotnet test --solution DotNetAgentSurface.Tests.Integration.slnf --no-build --no-restore --configuration Release --verbosity normal --report-gh
 
       # Packing runs package validation against the published baseline (see src/Directory.Build.props).
       - name: Pack (package validation)
@@ -75,8 +78,11 @@ jobs:
       - name: Build
         run: dotnet build DotNetAgentSurface.slnx --no-restore --configuration Release -p:UseLowestSupportedDependencies=true
 
-      - name: Run tests
-        run: dotnet test DotNetAgentSurface.slnx --no-build --no-restore --configuration Release --verbosity normal --report-gh -p:UseLowestSupportedDependencies=true
+      - name: Run unit tests
+        run: dotnet test --solution DotNetAgentSurface.Tests.Unit.slnf --no-build --no-restore --configuration Release --verbosity normal --report-gh -p:UseLowestSupportedDependencies=true
+
+      - name: Run integration tests
+        run: dotnet test --solution DotNetAgentSurface.Tests.Integration.slnf --no-build --no-restore --configuration Release --verbosity normal --report-gh -p:UseLowestSupportedDependencies=true
 
   # Fails while a review thread is unresolved. Pull requests only.
   review-threads:

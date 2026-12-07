@@ -123,7 +123,7 @@ For migration from the removed eager `AddHangfireRecurringJobs(...)` API, includ
 
 ## SQL Server compatibility suite (opt-in)
 
-`tests\DotNetAgentSurface.Hangfire.Tests\` is fully offline and never touches a database; it runs in every default `dotnet test` invocation, including CI. A separate, opt-in project, `tests\DotNetAgentSurface.Hangfire.SqlServer.Tests\`, exercises `AddHangfireRecurringOperations(...)` against a real `Hangfire.SqlServer` (1.8.25, matching this repository's `Hangfire.Core` pin) storage provider to cover recurring listing, triggering, and Hangfire/storage error translation on a supported provider — not just `Hangfire.InMemory`.
+`tests\DotNetAgentSurface.Hangfire.Tests.Unit\` is fully offline and never touches a database; it runs in every default `dotnet test` invocation, including CI. A separate, opt-in project, `tests\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration\`, exercises `AddHangfireRecurringOperations(...)` against a real `Hangfire.SqlServer` (1.8.25, matching this repository's `Hangfire.Core` pin) storage provider to cover recurring listing, triggering, and Hangfire/storage error translation on a supported provider — not just `Hangfire.InMemory`.
 
 The suite is disabled by default and requires no committed credentials:
 
@@ -138,7 +138,7 @@ To run it locally:
 
    ```powershell
    $env:DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS = "1"
-   dotnet test tests\DotNetAgentSurface.Hangfire.SqlServer.Tests\DotNetAgentSurface.Hangfire.SqlServer.Tests.csproj
+   dotnet test tests\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.csproj
    ```
 
 Without Docker or the environment variable, the project still builds and its tests report as skipped — this is expected and by design, both locally and in this repository's default CI workflow (which does not set the variable and has no Docker-backed SQL Server provisioned).

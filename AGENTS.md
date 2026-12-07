@@ -31,7 +31,7 @@ on this repository; it does not depend on them.
 - `src/` — seven libraries: `DotNetAgentSurface.Core`, `.CommandLine`, `.Mcp`,
   `.Hosting`, `.AspNetCore`, `.Hangfire` and `.SignalR`.
 - `tests/` — one test project per library (xUnit v3 on Microsoft.Testing.Platform),
-  plus `DotNetAgentSurface.Hangfire.SqlServer.Tests`, an opt-in Testcontainers suite
+  plus `DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration`, an opt-in Testcontainers suite
   that skips unless `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS=1`. The Hosting tests also run
   the `CliAndMcp` sample end to end.
 - `samples/` — host applications demonstrating each surface; see [samples/README.md](samples/README.md).

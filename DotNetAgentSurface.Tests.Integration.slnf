@@ -1,0 +1,17 @@
+{
+  "solution": {
+    "path": "DotNetAgentSurface.slnx",
+    "projects": [
+      "samples\\DotNetAgentSurface.Samples.Cli\\DotNetAgentSurface.Samples.Cli.csproj",
+      "samples\\DotNetAgentSurface.Samples.CliAndMcp\\DotNetAgentSurface.Samples.CliAndMcp.csproj",
+      "samples\\DotNetAgentSurface.Samples.TaskTracker\\DotNetAgentSurface.Samples.TaskTracker.csproj",
+      "src\\DotNetAgentSurface.CommandLine\\DotNetAgentSurface.CommandLine.csproj",
+      "src\\DotNetAgentSurface.Core\\DotNetAgentSurface.Core.csproj",
+      "src\\DotNetAgentSurface.Hangfire\\DotNetAgentSurface.Hangfire.csproj",
+      "src\\DotNetAgentSurface.Hosting\\DotNetAgentSurface.Hosting.csproj",
+      "src\\DotNetAgentSurface.Mcp\\DotNetAgentSurface.Mcp.csproj",
+      "tests\\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration\\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.csproj",
+      "tests\\DotNetAgentSurface.Hosting.Tests.Integration\\DotNetAgentSurface.Hosting.Tests.Integration.csproj"
+    ]
+  }
+}

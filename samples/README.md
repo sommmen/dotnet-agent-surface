@@ -238,7 +238,7 @@ are marked `Safe`; the generated MCP tool annotations (`destructiveHint`,
 `readOnlyHint`) reflect this metadata. The sample hosts do not register an
 `IOperationInvocationPolicy`, so `remove-task` currently executes without a
 confirmation gate — see `AdapterPolicyEquivalenceTests` in
-`DotNetAgentSurface.Core.Tests` for how a `DangerousOperationConfirmationPolicy`
+`DotNetAgentSurface.Core.Tests.Unit` for how a `DangerousOperationConfirmationPolicy`
 can be layered into the `OperationInvoker` to enforce identical
 confirmation/denial behavior across the CLI and MCP adapters.
 
@@ -286,7 +286,7 @@ result (a `string` result such as `export-report` is written byte for byte),
 errors and logging go to stderr, hosted services are not started, and the exit
 code is 0, 1 (operation failure), 2 (usage error) or 130 (cancelled).
 `load-context` is declared `Surfaces = AgentSurfaces.Mcp`, so it is listed over
-MCP and hidden from the CLI. The `DotNetAgentSurface.Hosting.Tests` project
+MCP and hidden from the CLI. The `DotNetAgentSurface.Hosting.Tests.Integration` project
 runs this sample end to end to verify those guarantees. Task state does not
 persist across CLI invocations.
 

@@ -14,12 +14,12 @@ Six test projects under `tests/`:
 
 | Project | Target frameworks | Extra packages |
 |---|---|---|
-| `DotNetAgentSurface.Core.Tests` | `net10.0` | `coverlet.collector` |
-| `DotNetAgentSurface.CommandLine.Tests` | **`net10.0;net8.0`** | `coverlet.collector` |
-| `DotNetAgentSurface.AspNetCore.Tests` | `net10.0` | `FrameworkReference Microsoft.AspNetCore.App` |
-| `DotNetAgentSurface.SignalR.Tests` | `net10.0` | — |
-| `DotNetAgentSurface.Hangfire.Tests` | `net10.0` | — |
-| `DotNetAgentSurface.Hangfire.SqlServer.Tests` | `net10.0` | `Testcontainers.MsSql`, `Xunit.SkippableFact`, `Hangfire.SqlServer`, `Microsoft.Data.SqlClient`, `Newtonsoft.Json` |
+| `DotNetAgentSurface.Core.Tests.Unit` | `net10.0` | `coverlet.collector` |
+| `DotNetAgentSurface.CommandLine.Tests.Unit` | **`net10.0;net8.0`** | `coverlet.collector` |
+| `DotNetAgentSurface.AspNetCore.Tests.Unit` | `net10.0` | `FrameworkReference Microsoft.AspNetCore.App` |
+| `DotNetAgentSurface.SignalR.Tests.Unit` | `net10.0` | — |
+| `DotNetAgentSurface.Hangfire.Tests.Unit` | `net10.0` | — |
+| `DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration` | `net10.0` | `Testcontainers.MsSql`, `Xunit.SkippableFact`, `Hangfire.SqlServer`, `Microsoft.Data.SqlClient`, `Newtonsoft.Json` |
 
 Central versions in `Directory.Packages.props`:
 
@@ -51,7 +51,7 @@ Solution: `DotNetAgentSurface.slnx`. CI: `.github/workflows/ci.yml` and
 
 ## 2. `SqlServerCompatibilityFixture` — `IAsyncLifetime` returns `ValueTask`
 
-`tests/DotNetAgentSurface.Hangfire.SqlServer.Tests/SqlServerCompatibilityFixture.cs:16`
+`tests/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/SqlServerCompatibilityFixture.cs:16`
 implements `IAsyncLifetime` with v2 signatures:
 
 ```csharp
@@ -86,7 +86,7 @@ The project file explains the dependency:
 `Assert.SkipWhen(condition, reason)` natively — verified on `xunit.v3.mtp-v2` 4.0.1,
 where both correctly reported tests as `skipped` rather than passed or failed.
 
-Changes in `tests/DotNetAgentSurface.Hangfire.SqlServer.Tests/`:
+Changes in `tests/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/`:
 
 | Before | After |
 |---|---|
@@ -108,7 +108,7 @@ five container tests into vacuous passes.
 
 ## 4. The multi-targeted test project
 
-`DotNetAgentSurface.CommandLine.Tests` targets `net10.0;net8.0` deliberately: `net8.0`
+`DotNetAgentSurface.CommandLine.Tests.Unit` targets `net10.0;net8.0` deliberately: `net8.0`
 resolves `DotNetAgentSurface.CommandLine` to its `netstandard2.0` asset, exercising that
 compatibility path at test time.
 
@@ -196,7 +196,7 @@ land in either order. No coordination needed — recorded so it is not re-discov
 
 | # | Step |
 |---|---|
-| 1 | `Directory.Packages.props` + `DotNetAgentSurface.Core.Tests` — proves the recipe |
+| 1 | `Directory.Packages.props` + `DotNetAgentSurface.Core.Tests.Unit` — proves the recipe |
 | 2 | `SignalR.Tests`, `Hangfire.Tests`, `AspNetCore.Tests` — plain projects |
 | 3 | `CommandLine.Tests` — confirm both target frameworks run (§4) |
 | 4 | `Hangfire.SqlServer.Tests` — `IAsyncLifetime` + `SkippableFact` removal (§2, §3) |

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using DotNetAgentSurface.CommandLine;
 using DotNetAgentSurface.Core;
-using DotNetAgentSurface.Hangfire.Tests.Unit.DerivedJobs;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DotNetAgentSurface.Hangfire.Tests.Unit;
@@ -14,6 +13,8 @@ public sealed class HangfireDerivedWorkflowTestsTests
         new ServiceCollection()
             .AddScoped<ScopedRepository>()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+
+    private static Func<IServiceProvider> FactoryFor(IServiceProvider services) => () => services;
 
     private static OperationCatalog BuildCatalog(Func<IServiceProvider> services) =>
         new OperationCatalogBuilder()
@@ -113,7 +114,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Binds_options_flags_into_the_options_record()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
         var storeId = Guid.NewGuid();
 
         var result = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--store-id", storeId.ToString(), "--dry-run", "false", "--confirm");
@@ -126,7 +127,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Binds_settable_class_options_with_defaults()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
 
         var result = await RunAsync(catalog, services, "jobs", "recalculate-costs-job", "--confirm");
 
@@ -138,7 +139,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Missing_required_option_is_a_usage_error()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
 
         var result = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--confirm");
 
@@ -150,7 +151,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Unsuccessful_run_exits_one_with_status_error_and_transcript()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
 
         var result = await RunAsync(catalog, services, "jobs", "failing-shop-job", "--confirm");
 
@@ -165,7 +166,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     {
         await using var services = BuildServices();
         var catalog = new OperationCatalogBuilder()
-            .RegisterDerivedWorkflowTests(() => services, [typeof(ShopJobBase<>).Assembly], BaseTypes, options => options.FailOnUnsuccessful = false)
+            .RegisterDerivedWorkflowTests(FactoryFor(services), [typeof(ShopJobBase<>).Assembly], BaseTypes, options => options.FailOnUnsuccessful = false)
             .Build();
         var operation = catalog.Operations.Single(static operation => operation.Name == "failing-shop-job");
 
@@ -192,7 +193,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Scalar_options_type_keeps_a_single_workflow_options_input()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
         var operation = catalog.Operations.Single(static operation => operation.Name == "scalar-options-job");
         Assert.Equal(["workflowOptions"], operation.Parameters.Where(static parameter => !parameter.IsAmbient).Select(static parameter => parameter.Name));
         var id = Guid.NewGuid();
@@ -207,7 +208,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Toon_output_renders_the_transcript_as_one_row_per_log_entry()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
         var adapter = new OperationCommandLineAdapter(
             catalog,
             new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy()]),
@@ -231,7 +232,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
     public async Task Json_output_renders_the_transcript_as_an_array_of_entries()
     {
         await using var services = BuildServices();
-        var catalog = BuildCatalog(() => services);
+        var catalog = BuildCatalog(FactoryFor(services));
 
         var result = await RunAsync(catalog, services, "jobs", "index-products-job", "--confirm", "--output", "json");
 

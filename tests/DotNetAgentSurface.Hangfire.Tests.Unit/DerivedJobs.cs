@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 // Reproduces the shape of a production job hierarchy that implements its own interfaces and never references this
 // library: public ExecuteAsync entry points plus protected abstract overloads that subclasses implement.
-namespace DotNetAgentSurface.Hangfire.Tests.Unit.DerivedJobs;
+namespace DotNetAgentSurface.Hangfire.Tests.Unit;
 
 public interface IShopJob
 {

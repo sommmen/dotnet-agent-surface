@@ -331,7 +331,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
 
             if (selection.MultipleCandidates)
             {
-                Report(options, jobType, selection.Reason!, HangfireJobDiscoveryDisposition.Warning, failInStrictMode: true);
+                Report(options, jobType, selection.Reason!, failInStrictMode: true);
             }
 
             candidates.Add((jobType, selection.Method, selection.OptionsType));
@@ -713,13 +713,13 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
 
         private string? WriteArtifact(string transcript)
         {
-            if (string.IsNullOrWhiteSpace(_options.ArtifactDirectory))
+            if (_options.ArtifactDirectory is not { } directory || string.IsNullOrWhiteSpace(directory))
             {
                 return null;
             }
 
-            Directory.CreateDirectory(_options.ArtifactDirectory);
-            var path = Path.Combine(_options.ArtifactDirectory, $"{ToKebabCase(_jobType.Name)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.log");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory,  $"{ToKebabCase(_jobType.Name)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.log");
             File.WriteAllText(path, transcript);
             return path;
         }

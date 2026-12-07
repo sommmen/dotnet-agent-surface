@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using DotNetAgentSurface.CommandLine;
 
@@ -18,7 +19,7 @@ public sealed class ParameterExpansionTests
         public int BatchSize { get; set; } = 25;
     }
 
-    private static readonly Guid StoreId = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+    private static readonly Guid SampleStoreId = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
 
     private static OperationCatalog Catalog<T>(Func<T, CancellationToken, Task<string>> implementation) =>
         new OperationCatalogBuilder()
@@ -47,10 +48,10 @@ public sealed class ParameterExpansionTests
     {
         var catalog = Catalog<StoreOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.DryRun}|{options.Note ?? "none"}"));
 
-        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString()], TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal($"{StoreId}|True|none", result.Output);
+        Assert.Equal($"{SampleStoreId}|True|none", result.Output);
     }
 
     [Fact]
@@ -108,11 +109,11 @@ public sealed class ParameterExpansionTests
         Assert.False(operation.Parameters.Single(static p => p.Name == "retries").IsRequired);
 
         var missing = await Adapter(catalog).ExecuteAsync(["run"], TestContext.Current.CancellationToken);
-        var supplied = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+        var supplied = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString()], TestContext.Current.CancellationToken);
 
         Assert.Equal(2, missing.ExitCode);
         Assert.Equal(0, supplied.ExitCode);
-        Assert.Equal($"{StoreId}|3", supplied.Output);
+        Assert.Equal($"{SampleStoreId}|3", supplied.Output);
     }
 
     public sealed record PositionalWithInitializer(Guid StoreId)
@@ -128,10 +129,10 @@ public sealed class ParameterExpansionTests
         Assert.False(mode.IsRequired);
         Assert.Equal("fast", mode.DefaultValue);
 
-        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString()], TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal($"{StoreId}|fast", result.Output);
+        Assert.Equal($"{SampleStoreId}|fast", result.Output);
     }
 
     public enum SyncMode
@@ -159,7 +160,7 @@ public sealed class ParameterExpansionTests
     public async Task Binds_required_init_enum_guid_nullable_datetime_and_bool_members()
     {
         var catalog = Catalog<MixedOptions>((options, _) =>
-            Task.FromResult($"{options.StoreId}|{options.StoreKey}|{options.Mode}|{options.Since?.ToString("O") ?? "none"}|{options.DryRun}"));
+            Task.FromResult($"{options.StoreId}|{options.StoreKey}|{options.Mode}|{options.Since?.ToString("O", CultureInfo.InvariantCulture) ?? "none"}|{options.DryRun}"));
         var inputs = catalog.Operations.Single().Parameters.Where(static p => !p.IsAmbient).ToDictionary(static p => p.Name);
         Assert.True(inputs["storeId"].IsRequired);
         Assert.True(inputs["storeKey"].IsRequired);
@@ -167,16 +168,16 @@ public sealed class ParameterExpansionTests
         Assert.False(inputs["since"].IsRequired);
         Assert.False(inputs["dryRun"].IsRequired);
 
-        var minimal = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString(), "--store-key", "nl"], TestContext.Current.CancellationToken);
+        var minimal = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString(), "--store-key", "nl"], TestContext.Current.CancellationToken);
         var full = await Adapter(catalog).ExecuteAsync(
-            ["run", "--store-id", StoreId.ToString(), "--store-key", "nl", "--mode", "full", "--since", "2026-01-02T03:04:05", "--dry-run"],
+            ["run", "--store-id", SampleStoreId.ToString(), "--store-key", "nl", "--mode", "full", "--since", "2026-01-02T03:04:05", "--dry-run"],
             TestContext.Current.CancellationToken);
         var missing = await Adapter(catalog).ExecuteAsync(["run", "--store-key", "nl"], TestContext.Current.CancellationToken);
 
         Assert.True(minimal.ExitCode == 0, minimal.Error);
-        Assert.Equal($"{StoreId}|nl|Delta|none|False", minimal.Output);
+        Assert.Equal($"{SampleStoreId}|nl|Delta|none|False", minimal.Output);
         Assert.True(full.ExitCode == 0, full.Error);
-        Assert.Equal($"{StoreId}|nl|Full|2026-01-02T03:04:05.0000000|True", full.Output);
+        Assert.Equal($"{SampleStoreId}|nl|Full|2026-01-02T03:04:05.0000000|True", full.Output);
         Assert.Equal(2, missing.ExitCode);
         Assert.Contains("--store-id", missing.Error);
     }
@@ -186,11 +187,11 @@ public sealed class ParameterExpansionTests
     {
         var catalog = Catalog<GuidRecord>((options, _) => Task.FromResult(options.StoreId.ToString()));
 
-        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString()], TestContext.Current.CancellationToken);
         var invalid = await Adapter(catalog).ExecuteAsync(["run", "--store-id", "not-a-guid"], TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(StoreId.ToString(), result.Output);
+        Assert.Equal(SampleStoreId.ToString(), result.Output);
         Assert.NotEqual(0, invalid.ExitCode);
     }
 
@@ -213,14 +214,14 @@ public sealed class ParameterExpansionTests
         var operation = Catalog<StoreOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.DryRun}")).Operations.Single();
         var inputs = new Dictionary<string, JsonElement>
         {
-            ["storeId"] = JsonSerializer.SerializeToElement(StoreId),
+            ["storeId"] = JsonSerializer.SerializeToElement(SampleStoreId),
             ["dryRun"] = JsonSerializer.SerializeToElement(false),
         };
 
         var result = await new OperationInvoker(new EmptyServices()).InvokeAsync(operation, inputs, TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded, result.Error);
-        Assert.Equal($"{StoreId}|False", result.Value);
+        Assert.Equal($"{SampleStoreId}|False", result.Value);
     }
 
     [Fact]

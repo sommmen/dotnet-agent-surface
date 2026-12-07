@@ -134,6 +134,66 @@ public sealed class ParameterExpansionTests
         Assert.Equal($"{StoreId}|fast", result.Output);
     }
 
+    public enum SyncMode
+    {
+        Full,
+        Delta,
+    }
+
+    public sealed class MixedOptions
+    {
+        public required Guid StoreId { get; init; }
+
+        public required string StoreKey { get; init; }
+
+        public SyncMode Mode { get; set; } = SyncMode.Delta;
+
+        public DateTime? Since { get; set; }
+
+        public bool DryRun { get; set; }
+    }
+
+    public sealed record GuidRecord(Guid StoreId);
+
+    [Fact]
+    public async Task Binds_required_init_enum_guid_nullable_datetime_and_bool_members()
+    {
+        var catalog = Catalog<MixedOptions>((options, _) =>
+            Task.FromResult($"{options.StoreId}|{options.StoreKey}|{options.Mode}|{options.Since?.ToString("O") ?? "none"}|{options.DryRun}"));
+        var inputs = catalog.Operations.Single().Parameters.Where(static p => !p.IsAmbient).ToDictionary(static p => p.Name);
+        Assert.True(inputs["storeId"].IsRequired);
+        Assert.True(inputs["storeKey"].IsRequired);
+        Assert.False(inputs["mode"].IsRequired);
+        Assert.False(inputs["since"].IsRequired);
+        Assert.False(inputs["dryRun"].IsRequired);
+
+        var minimal = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString(), "--store-key", "nl"], TestContext.Current.CancellationToken);
+        var full = await Adapter(catalog).ExecuteAsync(
+            ["run", "--store-id", StoreId.ToString(), "--store-key", "nl", "--mode", "full", "--since", "2026-01-02T03:04:05", "--dry-run"],
+            TestContext.Current.CancellationToken);
+        var missing = await Adapter(catalog).ExecuteAsync(["run", "--store-key", "nl"], TestContext.Current.CancellationToken);
+
+        Assert.True(minimal.ExitCode == 0, minimal.Error);
+        Assert.Equal($"{StoreId}|nl|Delta|none|False", minimal.Output);
+        Assert.True(full.ExitCode == 0, full.Error);
+        Assert.Equal($"{StoreId}|nl|Full|2026-01-02T03:04:05.0000000|True", full.Output);
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("--store-id", missing.Error);
+    }
+
+    [Fact]
+    public async Task Binds_a_guid_record_constructor_parameter()
+    {
+        var catalog = Catalog<GuidRecord>((options, _) => Task.FromResult(options.StoreId.ToString()));
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+        var invalid = await Adapter(catalog).ExecuteAsync(["run", "--store-id", "not-a-guid"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(StoreId.ToString(), result.Output);
+        Assert.NotEqual(0, invalid.ExitCode);
+    }
+
     [Fact]
     public void Schema_is_flat_with_required_members_only()
     {

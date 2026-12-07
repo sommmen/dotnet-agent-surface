@@ -90,10 +90,11 @@ public sealed class HangfireDerivedWorkflowTestsTests
     {
         await using var services = BuildServices();
         var built = 0;
+        var factory = FactoryFor(services);
         var catalog = BuildCatalog(() =>
         {
             built++;
-            return services;
+            return factory();
         });
         ScopedRepository.Reset();
 

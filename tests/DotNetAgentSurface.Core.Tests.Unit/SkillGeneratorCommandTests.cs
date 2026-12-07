@@ -126,8 +126,8 @@ public sealed class SkillGeneratorCommandTests : IDisposable
         Assert.True(regionEnd < generated.IndexOf("## Command index", StringComparison.Ordinal));
 
         var authored = generated
-            .Replace("description: \"Generated description.\"", "description: \"Run OPG background jobs locally. Use when asked to run a job.\" # agent-surface:authored")
-            .Insert(regionEnd, "## Environment\n\nOnly run against Development.\n");
+            .Insert(regionEnd, "## Environment\n\nOnly run against Development.\n")
+            .Replace("description: \"Generated description.\"", "description: \"Run OPG background jobs locally. Use when asked to run a job.\" # agent-surface:authored");
         File.WriteAllText(skillPath, authored);
 
         var check = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);

@@ -23,7 +23,7 @@
       "automerge": true
     },
     {
-      "description": "Test-only infrastructure ships nothing to production, so a bad version can only turn the required 'ci' check red, which already blocks the merge. That makes these self-policing, so all update types automerge including majors. Testcontainers.MsSql is referenced solely by DotNetAgentSurface.Hangfire.SqlServer.Tests.",
+      "description": "Test-only infrastructure ships nothing to production, so a bad version can only turn the required 'ci' check red, which already blocks the merge. That makes these self-policing, so all update types automerge including majors. Testcontainers.MsSql is referenced solely by DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.",
       "matchManagers": [
         "nuget"
       ],

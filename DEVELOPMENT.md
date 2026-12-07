@@ -20,13 +20,13 @@ src/
   DotNetAgentSurface.Hangfire/     Hangfire recurring-job discovery satellite
   DotNetAgentSurface.SignalR/      SignalR server-to-client messaging satellite
 tests/
-  DotNetAgentSurface.Core.Tests/         Core, MCP, and cross-adapter test suite
-  DotNetAgentSurface.CommandLine.Tests/  CLI/AXI output contract and argument tests
-  DotNetAgentSurface.Hosting.Tests/      Host tests and end-to-end runs of the CliAndMcp sample
-  DotNetAgentSurface.AspNetCore.Tests/   ApiExplorer satellite tests
-  DotNetAgentSurface.Hangfire.Tests/     Hangfire satellite tests
-  DotNetAgentSurface.Hangfire.SqlServer.Tests/  Opt-in SQL Server compatibility runs for the Hangfire satellite (Testcontainers)
-  DotNetAgentSurface.SignalR.Tests/      SignalR satellite tests
+  DotNetAgentSurface.Core.Tests.Unit/                       Core, MCP, and cross-adapter test suite
+  DotNetAgentSurface.CommandLine.Tests.Unit/                CLI/AXI output contract and argument tests
+  DotNetAgentSurface.AspNetCore.Tests.Unit/                 ApiExplorer satellite tests
+  DotNetAgentSurface.Hangfire.Tests.Unit/                   Hangfire satellite tests
+  DotNetAgentSurface.SignalR.Tests.Unit/                    SignalR satellite tests
+  DotNetAgentSurface.Hosting.Tests.Integration/             Host tests and end-to-end runs of the CliAndMcp sample
+  DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/  Opt-in SQL Server compatibility runs for the Hangfire satellite (Testcontainers)
 samples/  Runnable sample hosts (see the Samples section)
 docs/
   development/  Design slices and the ongoing-work tracker (linked below)

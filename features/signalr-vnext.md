@@ -133,7 +133,7 @@ policies, and decides which catalog surfaces are exposed.
    run before the `IHubClients` target selector is resolved, so a request that
    fails validation never causes a SignalR routing side effect.
 2. **SR-2 — focused catalog and invocation tests** (delivered):
-   `DotNetAgentSurface.SignalR.Tests` covers catalog registration, operation
+   `DotNetAgentSurface.SignalR.Tests.Unit` covers catalog registration, operation
    metadata, target routing, method/argument forwarding, validation, result
    shape, cancellation, and option overrides (11/11 tests passing).
 3. **SR-3 — hosted SignalR sample and usage documentation** (delivered): the

@@ -19,7 +19,7 @@ Testing should emphasize equivalence across surfaces:
 - MCP stdout contains no logs or incidental text;
 - target-framework builds catch accidental use of unavailable APIs.
 
-End-to-end tests should run generated CLI commands and an MCP client against hosts backed by the same sample service. The current suite lives in [`tests/DotNetAgentSurface.Core.Tests`](../../tests/DotNetAgentSurface.Core.Tests).
+End-to-end tests should run generated CLI commands and an MCP client against hosts backed by the same sample service. The current suite lives in [`tests/DotNetAgentSurface.Core.Tests.Unit`](../../tests/DotNetAgentSurface.Core.Tests.Unit).
 
 ## Open design decisions
 

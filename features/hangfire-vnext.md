@@ -297,7 +297,7 @@ for a worked example.
 
 A supported SQL Server storage compatibility suite required opt-in,
 credential-free infrastructure. [Issue #22](https://github.com/sommmen/dotnet-agent-surface/issues/22)
-delivers that suite as `tests\DotNetAgentSurface.Hangfire.SqlServer.Tests\`,
+delivers that suite as `tests\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration\`,
 an opt-in project that provisions an ephemeral `Testcontainers.MsSql` container
 (no committed connection string or credentials) and validates recurring
 listing, triggering, and Hangfire/storage error translation against a real,

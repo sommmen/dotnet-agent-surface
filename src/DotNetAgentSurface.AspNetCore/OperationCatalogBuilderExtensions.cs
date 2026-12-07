@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
-[assembly: InternalsVisibleTo("DotNetAgentSurface.AspNetCore.Tests")]
+[assembly: InternalsVisibleTo("DotNetAgentSurface.AspNetCore.Tests.Unit")]
 
 namespace DotNetAgentSurface.AspNetCore;
 

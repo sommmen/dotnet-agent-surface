@@ -370,7 +370,7 @@ PR: [#27](https://github.com/sommmen/dotnet-agent-surface/pull/27) — `test(han
 
 ### Breaking changes
 
-- None. Adds a separate, opt-in `DotNetAgentSurface.Hangfire.SqlServer.Tests`
+- None. Adds a separate, opt-in `DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration`
   project covering `AddHangfireRecurringOperations(...)` against real
   `Hangfire.SqlServer` storage via Testcontainers; gated behind an environment
   variable and `SkippableFact` so it skips (not fails) offline and in default

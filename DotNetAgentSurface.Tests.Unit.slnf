@@ -1,0 +1,18 @@
+{
+  "solution": {
+    "path": "DotNetAgentSurface.slnx",
+    "projects": [
+      "src\\DotNetAgentSurface.AspNetCore\\DotNetAgentSurface.AspNetCore.csproj",
+      "src\\DotNetAgentSurface.CommandLine\\DotNetAgentSurface.CommandLine.csproj",
+      "src\\DotNetAgentSurface.Core\\DotNetAgentSurface.Core.csproj",
+      "src\\DotNetAgentSurface.Hangfire\\DotNetAgentSurface.Hangfire.csproj",
+      "src\\DotNetAgentSurface.Mcp\\DotNetAgentSurface.Mcp.csproj",
+      "src\\DotNetAgentSurface.SignalR\\DotNetAgentSurface.SignalR.csproj",
+      "tests\\DotNetAgentSurface.AspNetCore.Tests.Unit\\DotNetAgentSurface.AspNetCore.Tests.Unit.csproj",
+      "tests\\DotNetAgentSurface.CommandLine.Tests.Unit\\DotNetAgentSurface.CommandLine.Tests.Unit.csproj",
+      "tests\\DotNetAgentSurface.Core.Tests.Unit\\DotNetAgentSurface.Core.Tests.Unit.csproj",
+      "tests\\DotNetAgentSurface.Hangfire.Tests.Unit\\DotNetAgentSurface.Hangfire.Tests.Unit.csproj",
+      "tests\\DotNetAgentSurface.SignalR.Tests.Unit\\DotNetAgentSurface.SignalR.Tests.Unit.csproj"
+    ]
+  }
+}

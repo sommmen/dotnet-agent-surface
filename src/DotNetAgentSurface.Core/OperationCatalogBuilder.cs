@@ -147,7 +147,8 @@ public sealed class OperationCatalogBuilder
             resolvesFromDocumentation ? _documentationOptions : null,
             new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld),
             resolvesFromDocumentation ? options.DocumentationMethod : null,
-            resolvesFromDocumentation ? options.FallbackDescription : null));
+            resolvesFromDocumentation ? options.FallbackDescription : null,
+            options.ExpandedParameters));
         return this;
     }
 
@@ -215,4 +216,17 @@ public sealed class OperationRegistrationOptions
 
     /// <summary>Policies that apply specifically to this source registration.</summary>
     public List<IOperationInvocationPolicy> InvocationPolicies { get; } = [];
+
+    /// <summary>
+    /// Names of parameter-object parameters to expand into one input per constructor parameter and public settable
+    /// property of their type, so the CLI shows <c>--store-id</c> instead of one JSON-valued flag and the MCP input schema
+    /// stays flat. A member is required when it is non-nullable and has no default value.
+    /// </summary>
+    public List<string> ExpandedParameters { get; } = [];
+
+    /// <summary>
+    /// Returns whether a parameter of <paramref name="type"/> can be listed in <see cref="ExpandedParameters"/>: a concrete,
+    /// non-collection object type with a public constructor. Scalars such as <see cref="string"/> or <see cref="Guid"/> cannot.
+    /// </summary>
+    public static bool CanExpand(Type type) => ParameterExpansion.CanExpand(type ?? throw new ArgumentNullException(nameof(type)));
 }

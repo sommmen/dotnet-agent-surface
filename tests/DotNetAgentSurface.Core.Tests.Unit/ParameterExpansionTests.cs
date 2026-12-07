@@ -1,0 +1,182 @@
+using System.Text.Json;
+using DotNetAgentSurface.CommandLine;
+
+namespace DotNetAgentSurface.Core.Tests.Unit;
+
+public sealed class ParameterExpansionTests
+{
+    public sealed record StoreOptions(Guid StoreId, bool DryRun = true, string? Note = null);
+
+    public sealed class SettableOptions
+    {
+        public bool DryRun { get; set; }
+
+        public string? StoreKey { get; init; }
+
+        public required string Region { get; set; }
+
+        public int BatchSize { get; set; } = 25;
+    }
+
+    private static readonly Guid StoreId = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+
+    private static OperationCatalog Catalog<T>(Func<T, CancellationToken, Task<string>> implementation) =>
+        new OperationCatalogBuilder()
+            .Add("run", "Runs.", implementation, registration => registration.ExpandedParameters.Add("options"))
+            .Build();
+
+    private static OperationCommandLineAdapter Adapter(OperationCatalog catalog) =>
+        new(catalog, new OperationInvoker(new EmptyServices()));
+
+    [Fact]
+    public void Expanded_record_exposes_one_input_per_constructor_parameter()
+    {
+        var operation = Catalog<StoreOptions>((options, _) => Task.FromResult(options.ToString())).Operations.Single();
+
+        var inputs = operation.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
+        Assert.Equal(["storeId", "dryRun", "note"], inputs.Select(static parameter => parameter.Name));
+        Assert.All(inputs, static parameter => Assert.Equal("options", parameter.ExpandedFrom));
+        Assert.True(inputs[0].IsRequired);
+        Assert.False(inputs[1].IsRequired);
+        Assert.Equal(true, inputs[1].DefaultValue);
+        Assert.False(inputs[2].IsRequired);
+    }
+
+    [Fact]
+    public async Task Cli_binds_individual_flags_into_the_record_and_applies_defaults()
+    {
+        var catalog = Catalog<StoreOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.DryRun}|{options.Note ?? "none"}"));
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal($"{StoreId}|True|none", result.Output);
+    }
+
+    [Fact]
+    public async Task Cli_reports_a_missing_required_member_as_a_usage_error()
+    {
+        var catalog = Catalog<StoreOptions>((options, _) => Task.FromResult(options.ToString()));
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--dry-run", "false"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("--store-id", result.Error);
+    }
+
+    [Fact]
+    public async Task Cli_help_lists_the_member_flags()
+    {
+        var catalog = Catalog<StoreOptions>((options, _) => Task.FromResult(options.ToString()));
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("--store-id", result.Output);
+        Assert.Contains("--dry-run", result.Output);
+        Assert.DoesNotContain("--options", result.Output);
+    }
+
+    [Fact]
+    public async Task Settable_class_binds_setters_and_keeps_initializer_defaults()
+    {
+        var catalog = Catalog<SettableOptions>((options, _) => Task.FromResult($"{options.DryRun}|{options.StoreKey ?? "none"}|{options.Region}|{options.BatchSize}"));
+        var operation = catalog.Operations.Single();
+        Assert.Equal(["dryRun", "storeKey", "region", "batchSize"], operation.Parameters.Where(static p => !p.IsAmbient).Select(static p => p.Name));
+        Assert.True(operation.Parameters.Single(static p => p.Name == "region").IsRequired);
+        Assert.False(operation.Parameters.Single(static p => p.Name == "dryRun").IsRequired);
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--dry-run", "--region", "eu"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("True|none|eu|25", result.Output);
+    }
+
+    public sealed class StoreIdOptions
+    {
+        public Guid StoreId { get; init; }
+
+        public int Retries { get; set; } = 3;
+    }
+
+    [Fact]
+    public async Task Value_type_property_without_initializer_is_required()
+    {
+        var catalog = Catalog<StoreIdOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.Retries}"));
+        var operation = catalog.Operations.Single();
+        Assert.True(operation.Parameters.Single(static p => p.Name == "storeId").IsRequired);
+        Assert.False(operation.Parameters.Single(static p => p.Name == "retries").IsRequired);
+
+        var missing = await Adapter(catalog).ExecuteAsync(["run"], TestContext.Current.CancellationToken);
+        var supplied = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Equal(0, supplied.ExitCode);
+        Assert.Equal($"{StoreId}|3", supplied.Output);
+    }
+
+    public sealed record PositionalWithInitializer(Guid StoreId)
+    {
+        public string Mode { get; init; } = "fast";
+    }
+
+    [Fact]
+    public async Task Positional_record_keeps_initializer_defaults_of_extra_properties()
+    {
+        var catalog = Catalog<PositionalWithInitializer>((options, _) => Task.FromResult($"{options.StoreId}|{options.Mode}"));
+        var mode = catalog.Operations.Single().Parameters.Single(static p => p.Name == "mode");
+        Assert.False(mode.IsRequired);
+        Assert.Equal("fast", mode.DefaultValue);
+
+        var result = await Adapter(catalog).ExecuteAsync(["run", "--store-id", StoreId.ToString()], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal($"{StoreId}|fast", result.Output);
+    }
+
+    [Fact]
+    public void Schema_is_flat_with_required_members_only()
+    {
+        var operation = Catalog<StoreOptions>((options, _) => Task.FromResult(options.ToString())).Operations.Single();
+
+        using var schema = new OperationSchemaGenerator().GenerateInputSchema(operation);
+
+        var properties = schema.RootElement.GetProperty("properties");
+        Assert.Equal(["storeId", "dryRun", "note"], properties.EnumerateObject().Select(static property => property.Name));
+        Assert.False(properties.TryGetProperty("options", out _));
+        Assert.Equal(["storeId"], schema.RootElement.GetProperty("required").EnumerateArray().Select(static item => item.GetString()));
+    }
+
+    [Fact]
+    public async Task Invoker_composes_the_object_from_json_inputs()
+    {
+        var operation = Catalog<StoreOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.DryRun}")).Operations.Single();
+        var inputs = new Dictionary<string, JsonElement>
+        {
+            ["storeId"] = JsonSerializer.SerializeToElement(StoreId),
+            ["dryRun"] = JsonSerializer.SerializeToElement(false),
+        };
+
+        var result = await new OperationInvoker(new EmptyServices()).InvokeAsync(operation, inputs, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal($"{StoreId}|False", result.Value);
+    }
+
+    [Fact]
+    public void Expanding_an_unknown_parameter_fails_the_registration()
+    {
+        var builder = new OperationCatalogBuilder();
+
+        Assert.Throws<OperationCatalogException>(() => builder.Add(
+            "run",
+            "Runs.",
+            (Func<StoreOptions, Task<string>>)(options => Task.FromResult(options.ToString())),
+            registration => registration.ExpandedParameters.Add("missing")));
+    }
+
+    private sealed class EmptyServices : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+    }
+}

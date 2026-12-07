@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DotNetAgentSurface.Hangfire;
 
 /// <summary>
@@ -14,6 +16,7 @@ public sealed record HangfireWorkflowTestResult(
 /// <summary>
 /// Describes how a direct Hangfire workflow test ended.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum HangfireWorkflowTestStatus
 {
     Succeeded,

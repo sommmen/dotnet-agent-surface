@@ -2,7 +2,7 @@
 
 How to expose Hangfire recurring and class-based jobs as agent operations with `DotNetAgentSurface.Hangfire`. Back to the [README](../README.md).
 
-Install `DotNetAgentSurface.Hangfire` alongside `DotNetAgentSurface.Core` at the exact preview version shown by the publish workflow summary. The satellite targets `net10.0` and `netstandard2.0`, and currently references `Hangfire.Core` 1.8.25. Production applications choose and configure their supported Hangfire storage provider; this repository's `Hangfire.InMemory` dependency is only suitable for examples and tests.
+Install `DotNetAgentSurface.Hangfire` alongside `DotNetAgentSurface.Core` at the exact preview version shown by the publish workflow summary. The satellite targets `net10.0` and `netstandard2.0`, and depends on `Hangfire.Core` 1.8.0 or later, so your application picks the Hangfire version. Production applications choose and configure their supported Hangfire storage provider; this repository's `Hangfire.InMemory` dependency is only suitable for examples and tests.
 
 The following composition keeps catalog construction storage-lazy. Configure SQL Server (or another supported provider) through configuration and secret management, not source code; its connection string is intentionally not shown here.
 
@@ -120,6 +120,43 @@ var catalog = new OperationCatalogBuilder()
 `continue-hangfire-job` defaults to `AgentSafetyLevel.Confirm` (it enqueues new work) and `get-hangfire-job-status` defaults to `AgentSafetyLevel.Safe` (it only reads storage). `get-hangfire-job-status` returns `null` when the supplied job ID is unknown to Hangfire storage, and includes a dashboard URL only when `DashboardBaseUrl` is configured — Hangfire's dashboard does not expose its own mounted base path at runtime, so callers must supply it.
 
 For migration from the removed eager `AddHangfireRecurringJobs(...)` API, including category/path changes and generated-skill behavior, see [hangfire-recurring-migration.md](development/hangfire-recurring-migration.md).
+
+## Running every job of your own base types in-process
+
+`RegisterDerivedWorkflowTests` builds a job-runner CLI or MCP server straight from an existing job hierarchy. It needs no marker attribute or interface on your job types. You pass the base types, and every concrete, closed class that derives from one of them becomes an operation. Open generic definitions such as `typeof(JobBase<>)` work, and so do closed classes and interfaces. The job runs in-process and its `ILogger` output is returned as the transcript. Nothing is enqueued and no Hangfire server is started.
+
+```csharp
+using DotNetAgentSurface.CommandLine;
+using DotNetAgentSurface.Core;
+using DotNetAgentSurface.Hangfire;
+
+var services = new Lazy<IServiceProvider>(() => BuildAppServices()); // the real application graph
+
+var catalog = new OperationCatalogBuilder()
+    .RegisterDerivedWorkflowTests(
+        () => services.Value,
+        [typeof(IndexProductsJob).Assembly],
+        [typeof(JobBase<>), typeof(JobBase<,>)],
+        options => options.Category = "jobs")
+    .Build();
+
+var result = SkillGeneratorCommand.CanHandle(args)
+    ? await SkillGeneratorCommand.ExecuteAsync(args, catalog)
+    : await new OperationCommandLineAdapter(
+            catalog,
+            new OperationInvoker(new ServiceCollection().BuildServiceProvider(), policies: [new DangerousOperationConfirmationPolicy()]))
+        .ExecuteAsync(args);
+```
+
+- **Execution method.** The operation calls the one public `Execute`/`ExecuteAsync` method shaped `(CancellationToken)` or `(TOptions, CancellationToken)`. It ignores non-public overloads, such as a `protected abstract ExecuteAsync(JobContext, CancellationToken)` that subclasses implement. Operation names are kebab-cased type names (`IndexProductsJob` becomes `index-products-job`). Abstract and open generic types are skipped.
+- **Options become flags.** Each constructor parameter and public settable property of `TOptions` becomes its own input. `record StoreOptions(Guid StoreId, bool DryRun = true)` gives `--store-id <guid>` and `--dry-run`, and the MCP input schema is flat in the same way. A member is required when it is non-nullable and has no default value; a missing required member is a usage error (exit 2).
+- **Lazy services.** The factory runs once, on the first job run. `--help` and `skill generate` never build the service graph.
+- **One scope per run.** Each run creates an `AsyncServiceScope` from the provider's `IServiceScopeFactory` and resolves the job from it, so scoped services such as an EF Core `DbContext` work under `ValidateScopes`. The scope is disposed when the run ends. On top of the scope, each run supplies a synthesized `PerformContext` (Hangfire.Console `WriteLine` and `WriteProgressBar` work on it), `IJobCancellationToken`, `ILogger<T>` and `ILoggerFactory`.
+- **Failure exits 1.** When the run does not succeed, the operation throws `HangfireWorkflowTestFailedException`. Its message lists the status, elapsed time, error and transcript, and the CLI writes it to standard error and exits 1. A successful run returns `HangfireWorkflowTestResult`, whose `Status` serializes as text.
+
+`ExpandOptions` and `FailOnUnsuccessful` on `HangfireWorkflowTestRegistrationOptions` default to `true` for this method only. Set them to `false` in `configure` to get one JSON-valued `--workflow-options` input and a returned result instead. The other workflow-test registration methods keep `false` as their default, but you can opt them in with the same two properties.
+
+Underneath, options expansion is a Core feature. `OperationRegistrationOptions.ExpandedParameters` names the parameter-object parameters of any delegate registration to flatten this way, and `OperationParameterDescriptor.ExpandedFrom` tells you which parameter an input came from.
 
 ## SQL Server compatibility suite (opt-in)
 

@@ -44,6 +44,25 @@ public sealed class HangfireWorkflowTestRegistrationOptions
     public Func<Type, bool>? Exclude { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the members of a job's options type are exposed as individual inputs (<c>--store-id</c>,
+    /// <c>--dry-run</c>) instead of one JSON-valued <c>--workflow-options</c> input. A member is required when it is
+    /// non-nullable and has no default value. Applies to every workflow-test registration method. Defaults to <see langword="false"/>;
+    /// <see cref="HangfireWorkflowTestCatalogBuilderExtensions.RegisterDerivedWorkflowTests"/> sets it to <see langword="true"/>
+    /// before invoking its configure callback.
+    /// </summary>
+    public bool ExpandOptions { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a run that does not end in <see cref="HangfireWorkflowTestStatus.Succeeded"/> fails the operation
+    /// with a <see cref="HangfireWorkflowTestFailedException"/> carrying the status, error and transcript, so the CLI exits 1.
+    /// When <see langword="false"/>, the run returns its <see cref="HangfireWorkflowTestResult"/> as a successful result.
+    /// Defaults to <see langword="false"/>;
+    /// <see cref="HangfireWorkflowTestCatalogBuilderExtensions.RegisterDerivedWorkflowTests"/> sets it to <see langword="true"/>
+    /// before invoking its configure callback.
+    /// </summary>
+    public bool FailOnUnsuccessful { get; set; }
+
+    /// <summary>
     /// Gets or sets whether discovery diagnostics should cause registration to fail. Defaults to <see langword="false"/>.
     /// </summary>
     /// <remarks>

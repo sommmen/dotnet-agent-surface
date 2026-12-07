@@ -9,6 +9,9 @@
     -p:UseLowestSupportedDependencies=true (the "lowest-dependencies" job in ci.yml) swaps them for these floors so
     CI proves the code still compiles and passes its tests against the oldest versions we claim to support.
     Raise a floor only when the code starts to need something newer. Build and test tooling is not overridden.
+    Hangfire.Core and the Microsoft.Extensions.* packages are pinned to their floors even in the regular build, so the
+    published packages declare the floor as their dependency: a consumer on an older 10.0.x servicing release with
+    central transitive pinning and TreatWarningsAsErrors would otherwise fail restore with NU1605/NU1109.
   -->
   <PropertyGroup>
     <MinModelContextProtocolVersion>2.3.1</MinModelContextProtocolVersion>
@@ -16,20 +19,22 @@
     <MinMicrosoftExtensionsVersion>10.0.0</MinMicrosoftExtensionsVersion>
     <MinMicrosoftExtensionsAIAbstractionsVersion>10.0.0</MinMicrosoftExtensionsAIAbstractionsVersion>
     <MinSystemTextJsonVersion>10.0.1</MinSystemTextJsonVersion>
+    <MinHangfireCoreVersion>1.8.0</MinHangfireCoreVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageVersion Include="DotNet.ReproducibleBuilds" Version="2.0.5" />
-    <PackageVersion Include="Hangfire.Core" Version="1.8.25" />
+    <PackageVersion Include="Hangfire.Core" Version="$(MinHangfireCoreVersion)" />
+    <PackageVersion Include="Hangfire.Console" Version="1.4.3" />
     <PackageVersion Include="Hangfire.InMemory" Version="1.0.0" />
     <PackageVersion Include="Hangfire.SqlServer" Version="1.8.25" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(MinMicrosoftExtensionsAIAbstractionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MinMicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(MinMicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(MinMicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MinMicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Testing.Extensions.GitHubActionsReport" Version="2.5.3" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
     <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />

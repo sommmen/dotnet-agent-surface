@@ -16,6 +16,21 @@
   ],
   "packageRules": [
     {
+      "description": "Shipped dependency floors: the published packages declare these versions so consumers on older servicing releases restore without NU1605/NU1109. Raise them by hand only when the code needs something newer.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchDepNames": [
+        "Hangfire.Core",
+        "Microsoft.Extensions.AI.Abstractions",
+        "Microsoft.Extensions.DependencyInjection.Abstractions",
+        "Microsoft.Extensions.Hosting",
+        "Microsoft.Extensions.Logging",
+        "Microsoft.Extensions.Logging.Abstractions"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Renovate action updates automerge once required checks pass.",
       "matchDepNames": [
         "/^[Rr]enovatebot/github-action/"

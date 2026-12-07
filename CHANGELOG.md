@@ -31,6 +31,18 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (run every job of your own base types in-process)
+
+- `OperationCatalogBuilder.RegisterDerivedWorkflowTests(Func<IServiceProvider> services, assemblies, baseTypes, configure)` in `DotNetAgentSurface.Hangfire` registers a workflow-test operation for every concrete subclass of the given base types. Open generic definitions such as `typeof(JobBase<>)` are supported, and the job types need no marker attribute or interface. It calls the public `ExecuteAsync(CancellationToken)` or `ExecuteAsync(TOptions, CancellationToken)` and ignores non-public overloads. The service factory runs lazily on the first run, so `--help` and `skill generate` never build the graph. See [docs/hangfire.md](docs/hangfire.md#running-every-job-of-your-own-base-types-in-process).
+- Every workflow-test run now resolves the job from its own `AsyncServiceScope` when the provider has an `IServiceScopeFactory`, and disposes it after the run. Scoped dependencies work under `ValidateScopes`.
+- `HangfireWorkflowTestRegistrationOptions.ExpandOptions` turns the members of a job's options type into individual inputs (`--store-id`, `--dry-run`) and a flat MCP schema. `HangfireWorkflowTestRegistrationOptions.FailOnUnsuccessful` throws the new `HangfireWorkflowTestFailedException` (an `OperationException`) when a run does not succeed, so the CLI exits 1 and shows the status, error and transcript. Both default to `true` for `RegisterDerivedWorkflowTests` and to `false` elsewhere.
+- Core: `OperationRegistrationOptions.ExpandedParameters` expands parameter-object parameters of a delegate registration into one input per constructor parameter and public settable property. `OperationParameterDescriptor.ExpandedFrom` names the originating parameter. A member is required when it is non-nullable and has no default.
+- `HangfireWorkflowTestStatus` serializes as its name (`"Succeeded"`), not a number.
+
+### Changed (package dependency floors)
+
+- The published packages now depend on the supported floors instead of the latest releases: `Microsoft.Extensions.*` 10.0.0, `Microsoft.Extensions.AI.Abstractions` 10.0.0 and `Hangfire.Core` 1.8.0. A consumer pinned on an older 10.0.x servicing release with central transitive pinning and `TreatWarningsAsErrors` no longer fails restore with NU1605 or NU1109. Applications still choose newer versions themselves.
+
 ### Added (skill generator diagnostics and MSBuild integration, #124, #125)
 
 - `SkillGeneratorCommand` `generate` and `check` now print each `OperationCatalog.DocumentationDiagnostics` entry (an operation with an empty resolved description) to standard error as `warning DAS001: <message>`. Exit codes and standard output are unchanged, and catalogs without diagnostics print nothing extra.

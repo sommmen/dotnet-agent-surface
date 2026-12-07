@@ -11,17 +11,18 @@ namespace DotNetAgentSurface.Core;
 internal sealed class ParameterExpansion
 {
     private const string RequiredMemberAttributeName = "System.Runtime.CompilerServices.RequiredMemberAttribute";
+    private const string DataAnnotationsRequiredAttributeName = "System.ComponentModel.DataAnnotations.RequiredAttribute";
 
     private readonly ConstructorInfo? _constructor;
     private readonly IReadOnlyList<(OperationParameterDescriptor Member, ParameterInfo Parameter)> _constructorMembers;
-    private readonly IReadOnlyList<(OperationParameterDescriptor Member, PropertyInfo Property)> _propertyMembers;
+    private readonly IReadOnlyList<(OperationParameterDescriptor Member, MemberInfo Target)> _propertyMembers;
 
     private ParameterExpansion(
         string parameterName,
         Type type,
         ConstructorInfo? constructor,
         IReadOnlyList<(OperationParameterDescriptor, ParameterInfo)> constructorMembers,
-        IReadOnlyList<(OperationParameterDescriptor, PropertyInfo)> propertyMembers)
+        IReadOnlyList<(OperationParameterDescriptor, MemberInfo)> propertyMembers)
     {
         ParameterName = parameterName;
         Type = type;
@@ -38,7 +39,9 @@ internal sealed class ParameterExpansion
         _constructorMembers.Select(static pair => pair.Member).Concat(_propertyMembers.Select(static pair => pair.Member));
 
     /// <summary>Gets whether <paramref name="type"/> is a parameter object that can be expanded into individual parameters.</summary>
-    public static bool CanExpand(Type type) =>
+    public static bool CanExpand(Type type) => IsParameterObjectType(type) && HasExpandableMembers(type);
+
+    private static bool IsParameterObjectType(Type type) =>
         !(type.IsPrimitive
           || type.IsEnum
           || type.IsArray
@@ -64,7 +67,7 @@ internal sealed class ParameterExpansion
     {
         var name = parameter.Name!;
         var type = parameter.ParameterType;
-        if (!CanExpand(type))
+        if (!IsParameterObjectType(type))
         {
             throw new OperationCatalogException(
                 $"Operation '{operationName}' cannot expand parameter '{name}': '{type.FullName}' is not a concrete parameter-object type with a public constructor.");
@@ -99,23 +102,23 @@ internal sealed class ParameterExpansion
         }
 
         var defaults = TryCreateProbeInstance(type, constructor);
-        var propertyMembers = new List<(OperationParameterDescriptor, PropertyInfo)>();
-        foreach (var property in properties)
+        var propertyMembers = new List<(OperationParameterDescriptor, MemberInfo)>();
+        foreach (var member in SettableMembers(type))
         {
-            if (property.SetMethod is not { IsPublic: true } || property.GetIndexParameters().Length > 0
-                || constructorParameters.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase)))
+            if (constructorParameters.Any(candidate => string.Equals(candidate.Name, member.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            var isNullable = NullabilityReader.IsNullable(property);
+            var memberType = MemberType(member);
+            var isNullable = member is PropertyInfo property ? NullabilityReader.IsNullable(property) : NullabilityReader.IsNullable((FieldInfo)member);
             var probed = defaults is not null;
             object? defaultValue = null;
             if (probed)
             {
                 try
                 {
-                    defaultValue = property.GetValue(defaults);
+                    defaultValue = GetValue(member, defaults);
                 }
                 catch (TargetInvocationException)
                 {
@@ -123,24 +126,48 @@ internal sealed class ParameterExpansion
                 }
             }
 
-            // Without a probed value the initializers are unknown, so only an explicit `required` member is required.
-            var isRequired = property.GetCustomAttributesData().Any(static attribute => attribute.AttributeType.FullName == RequiredMemberAttributeName)
-                || (probed && !isNullable && defaultValue is null && !property.PropertyType.IsValueType)
-                || (probed && HasNoInitializer(property.PropertyType, defaultValue));
+            // Without a probed value the initializers are unknown, so only an explicitly required member is required.
+            var isRequired = IsMarkedRequired(member)
+                || (probed && !isNullable && defaultValue is null && !memberType.IsValueType)
+                || (probed && memberType == typeof(Guid) && Equals(defaultValue, Guid.Empty));
             propertyMembers.Add((
                 new OperationParameterDescriptor(
-                    ToParameterName(property.Name),
-                    property.PropertyType,
-                    Describe(null, property),
+                    ToParameterName(member.Name),
+                    memberType,
+                    Describe(null, member),
                     isOptional: !isRequired,
                     defaultValue,
                     isNullable,
                     name),
-                property));
+                member));
+        }
+
+        if (constructorMembers.Count == 0 && propertyMembers.Count == 0)
+        {
+            throw new OperationCatalogException(
+                $"Operation '{operationName}' cannot expand parameter '{name}': '{type.FullName}' has no constructor parameters, public settable properties or public writable fields.");
         }
 
         return new ParameterExpansion(name, type, constructor, constructorMembers, propertyMembers);
     }
+
+    private static IEnumerable<MemberInfo> SettableMembers(Type type) =>
+        type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(static property => property.SetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0)
+            .Cast<MemberInfo>()
+            .Concat(type.GetFields(BindingFlags.Instance | BindingFlags.Public).Where(static field => !field.IsInitOnly && !field.IsLiteral));
+
+    private static bool HasExpandableMembers(Type type) =>
+        type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Any(static constructor => constructor.GetParameters().Length > 0)
+        || SettableMembers(type).Any();
+
+    private static Type MemberType(MemberInfo member) => member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
+
+    private static object? GetValue(MemberInfo member, object? instance) =>
+        member is PropertyInfo property ? property.GetValue(instance) : ((FieldInfo)member).GetValue(instance);
+
+    private static bool IsMarkedRequired(MemberInfo member) =>
+        member.GetCustomAttributesData().Any(static attribute => attribute.AttributeType.FullName is RequiredMemberAttributeName or DataAnnotationsRequiredAttributeName);
 
     public object? Compose(OperationDescriptor operation, Func<OperationParameterDescriptor, (bool Supplied, object? Value)> bind)
     {
@@ -165,12 +192,19 @@ internal sealed class ParameterExpansion
         }
 
         var instance = _constructor is null ? Activator.CreateInstance(Type) : _constructor.Invoke(arguments);
-        foreach (var (member, property) in _propertyMembers)
+        foreach (var (member, target) in _propertyMembers)
         {
             var (supplied, value) = bind(member);
             if (supplied)
             {
-                property.SetValue(instance, value);
+                if (target is PropertyInfo property)
+                {
+                    property.SetValue(instance, value);
+                }
+                else
+                {
+                    ((FieldInfo)target).SetValue(instance, value);
+                }
             }
             else if (member.IsRequired)
             {
@@ -189,7 +223,7 @@ internal sealed class ParameterExpansion
             ? memberName
             : char.ToLowerInvariant(memberName[0]) + memberName.Substring(1);
 
-    private static string? Describe(DescriptionAttribute? parameterDescription, PropertyInfo? property)
+    private static string? Describe(DescriptionAttribute? parameterDescription, MemberInfo? property)
     {
         if (!string.IsNullOrWhiteSpace(parameterDescription?.Description))
         {
@@ -199,14 +233,6 @@ internal sealed class ParameterExpansion
         var propertyDescription = property?.GetCustomAttribute<DescriptionAttribute>()?.Description;
         return string.IsNullOrWhiteSpace(propertyDescription) ? null : propertyDescription;
     }
-
-    // A bool switch defaults to false naturally; any other non-nullable value type left at default(T) (an empty Guid,
-    // a zero id) has no meaningful default and must be supplied.
-    private static bool HasNoInitializer(Type type, object? value) =>
-        type.IsValueType
-        && Nullable.GetUnderlyingType(type) is null
-        && type != typeof(bool)
-        && Equals(value, Activator.CreateInstance(type));
 
     // Builds an instance from constructor defaults (or default(T) placeholders) so property initializers can be read.
     private static object? TryCreateProbeInstance(Type type, ConstructorInfo? constructor)

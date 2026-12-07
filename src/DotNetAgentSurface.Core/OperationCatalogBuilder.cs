@@ -226,7 +226,8 @@ public sealed class OperationRegistrationOptions
 
     /// <summary>
     /// Returns whether a parameter of <paramref name="type"/> can be listed in <see cref="ExpandedParameters"/>: a concrete,
-    /// non-collection object type with a public constructor. Scalars such as <see cref="string"/> or <see cref="Guid"/> cannot.
+    /// non-collection object type with a public constructor and at least one constructor parameter, public settable property or
+    /// public writable field. Scalars such as <see cref="string"/> or <see cref="Guid"/> cannot.
     /// </summary>
     public static bool CanExpand(Type type) => ParameterExpansion.CanExpand(type ?? throw new ArgumentNullException(nameof(type)));
 }

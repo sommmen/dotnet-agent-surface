@@ -31,6 +31,12 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Fixed (options expansion)
+
+- Expanded options types now also expand public writable instance fields. Before, a struct such as `struct Options { public Guid StoreId; }` produced no inputs, and the job ran with `Guid.Empty`.
+- A non-nullable value-type member left at its zero value is now optional, unless it is a `Guid` or is marked `required` or `[Required]`. Before, `int Attempt { get; init; }` made `--attempt` required.
+- `OperationRegistrationOptions.CanExpand` returns `false` for a type with no constructor parameters, settable properties or writable fields. Expanding such a type explicitly now fails at catalog build with `OperationCatalogException`. Workflow-test registrations fall back to the single JSON options input instead.
+
 ### Breaking changes (workflow-test transcript)
 
 - `HangfireWorkflowTestResult.Transcript` is now `IReadOnlyList<HangfireWorkflowTranscriptEntry>` (`Timestamp`, `Level`, `Category`, `Message`) instead of one string, and it moved to the last constructor parameter: `(Job, Status, Elapsed, ArtifactPath, Error, Transcript)`. TOON output shows the transcript as a table with one row per log entry instead of one string with escaped `\r\n`. With `--output json` it is an array of entry objects instead of a string. **Migration:** read `TranscriptText` for the old single string, and pass the constructor arguments in the new order.

@@ -224,6 +224,80 @@ public sealed class ParameterExpansionTests
         Assert.Equal($"{SampleStoreId}|False", result.Value);
     }
 
+    public struct FieldOptions
+    {
+        public Guid StoreId;
+
+        public bool DryRun;
+
+        public readonly int Ignored;
+
+        public FieldOptions() => Ignored = 1;
+    }
+
+    [Fact]
+    public async Task Fields_only_struct_expands_public_writable_fields()
+    {
+        var catalog = Catalog<FieldOptions>((options, _) => Task.FromResult($"{options.StoreId}|{options.DryRun}"));
+        var inputs = catalog.Operations.Single().Parameters.Where(static p => !p.IsAmbient).ToDictionary(static p => p.Name);
+        Assert.Equal(["storeId", "dryRun"], inputs.Keys);
+        Assert.True(inputs["storeId"].IsRequired);
+        Assert.False(inputs["dryRun"].IsRequired);
+
+        var supplied = await Adapter(catalog).ExecuteAsync(["run", "--store-id", SampleStoreId.ToString(), "--dry-run"], TestContext.Current.CancellationToken);
+        var missing = await Adapter(catalog).ExecuteAsync(["run"], TestContext.Current.CancellationToken);
+
+        Assert.True(supplied.ExitCode == 0, supplied.Error);
+        Assert.Equal($"{SampleStoreId}|True", supplied.Output);
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("--store-id", missing.Error);
+    }
+
+    public record struct AttemptOptions
+    {
+        public Guid ProductId { get; init; }
+
+        public int Attempt { get; init; }
+
+        public DateTime NotBefore { get; init; }
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public int Priority { get; init; }
+    }
+
+    [Fact]
+    public async Task Zero_valued_non_guid_members_stay_optional_unless_marked_required()
+    {
+        var catalog = Catalog<AttemptOptions>((options, _) => Task.FromResult($"{options.ProductId}|{options.Attempt}|{options.Priority}"));
+        var inputs = catalog.Operations.Single().Parameters.Where(static p => !p.IsAmbient).ToDictionary(static p => p.Name);
+        Assert.True(inputs["productId"].IsRequired);
+        Assert.False(inputs["attempt"].IsRequired);
+        Assert.False(inputs["notBefore"].IsRequired);
+        Assert.True(inputs["priority"].IsRequired);
+
+        var result = await Adapter(catalog).ExecuteAsync(
+            ["run", "--product-id", SampleStoreId.ToString(), "--priority", "2"],
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Equal($"{SampleStoreId}|0|2", result.Output);
+    }
+
+    public sealed class NoMembers
+    {
+        public int Value { get; } = 1;
+    }
+
+    [Fact]
+    public void A_type_without_expandable_members_cannot_be_expanded()
+    {
+        Assert.False(OperationRegistrationOptions.CanExpand(typeof(NoMembers)));
+        Assert.True(OperationRegistrationOptions.CanExpand(typeof(FieldOptions)));
+
+        var exception = Assert.Throws<OperationCatalogException>(() => Catalog<NoMembers>((options, _) => Task.FromResult(options.Value.ToString(CultureInfo.InvariantCulture))));
+        Assert.Contains("has no constructor parameters, public settable properties or public writable fields", exception.Message);
+    }
+
     [Fact]
     public void Expanding_an_unknown_parameter_fails_the_registration()
     {

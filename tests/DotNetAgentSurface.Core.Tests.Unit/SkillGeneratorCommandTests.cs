@@ -147,6 +147,53 @@ public sealed class SkillGeneratorCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_writes_lf_only_and_check_accepts_lf_and_crlf_copies()
+    {
+        var catalog = CreateCategorizedCatalog();
+        var options = new SkillGenerationOptions("opg-jobs", "Runs jobs.", "opg-jobs", categoryShardThreshold: 1);
+        await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+
+        var files = Directory.GetFiles(_outputDirectory, "*", SearchOption.AllDirectories);
+        Assert.Contains(files, static file => file.Contains(Path.Combine("references", "commands") + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        Assert.All(files, static file => Assert.DoesNotContain('\r', File.ReadAllText(file)));
+
+        var skillPath = Path.Combine(_outputDirectory, "SKILL.md");
+        File.WriteAllText(skillPath, File.ReadAllText(skillPath).Replace("<!-- /agent-surface:authored -->", "Only run against Development.\n<!-- /agent-surface:authored -->"));
+
+        foreach (var lineEnding in new[] { "\r\n", "\n" })
+        {
+            foreach (var file in files)
+            {
+                File.WriteAllText(file, File.ReadAllText(file).Replace("\r\n", "\n").Replace("\n", lineEnding));
+            }
+
+            var check = await SkillGeneratorCommand.ExecuteAsync(["check", "--output", _outputDirectory], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(check.ExitCode == 0, $"{lineEnding.Length}: {check.Output}{check.Error}");
+        }
+
+        foreach (var file in files)
+        {
+            File.WriteAllText(file, File.ReadAllText(file).Replace("\n", "\r\n"));
+        }
+
+        var regenerate = await SkillGeneratorCommand.ExecuteAsync(["generate", "--output", _outputDirectory, "--force"], catalog, generationOptions: options, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(0, regenerate.ExitCode);
+        var regenerated = File.ReadAllText(skillPath);
+        Assert.DoesNotContain('\r', regenerated);
+        Assert.Contains("Only run against Development.\n<!-- /agent-surface:authored -->", regenerated);
+    }
+
+    private static OperationCatalog CreateCategorizedCatalog() =>
+        new OperationCatalogBuilder()
+            .Add("index-products-job", "Indexes products.", (Func<bool, string>)(dryRun => $"dry-run={dryRun}"), registration =>
+            {
+                registration.Category = "jobs";
+                registration.Examples.Add("--dry-run");
+            })
+            .Add("purge-cache", "Purges the cache.", (Func<string>)(() => "purged"), registration => registration.Category = "admin")
+            .Build();
+
+    [Fact]
     public async Task Generate_refuses_to_overwrite_an_unterminated_authored_region()
     {
         var catalog = CreateCatalog();

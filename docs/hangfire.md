@@ -1,0 +1,150 @@
+# Hangfire integration
+
+How to expose Hangfire recurring and class-based jobs as agent operations with `DotNetAgentSurface.Hangfire`. Back to the [README](../README.md).
+
+Install `DotNetAgentSurface.Hangfire` alongside `DotNetAgentSurface.Core` at the exact preview version shown by the publish workflow summary. The satellite targets `net10.0` and `netstandard2.0`, and currently references `Hangfire.Core` 1.8.25. Production applications choose and configure their supported Hangfire storage provider; this repository's `Hangfire.InMemory` dependency is only suitable for examples and tests.
+
+The following composition keeps catalog construction storage-lazy. Configure SQL Server (or another supported provider) through configuration and secret management, not source code; its connection string is intentionally not shown here.
+
+```csharp
+using DotNetAgentSurface.Core;
+using DotNetAgentSurface.Hangfire;
+using Hangfire;
+using Hangfire.SqlServer;
+
+var connectionString = configuration.GetConnectionString("Hangfire")
+    ?? throw new InvalidOperationException("The Hangfire connection string is required.");
+
+var storage = new SqlServerStorage(connectionString);
+var recurringJobs = new RecurringJobManager(storage);
+var backgroundJobs = new BackgroundJobClient(storage);
+
+var catalog = new OperationCatalogBuilder()
+    .AddHangfireRecurringOperations(storage, recurringJobs, options =>
+    {
+        options.Category = "Operations";
+        options.TriggerSafetyLevel = AgentSafetyLevel.Confirm;
+    })
+    .Build();
+
+var invoker = new OperationInvoker(
+    services,
+    policies: [new DangerousOperationConfirmationPolicy()]);
+```
+
+Register the storage and server according to the selected provider's production guidance. Ensure workers listen to every queue used by the jobs you register, run sufficient server capacity for scheduled and enqueued work, and monitor the provider's persistent storage. `IRecurringJobManager` manages recurring definitions; `IBackgroundJobClient` is used by class-based job operations to enqueue one-off work.
+
+`AddHangfireRecurringOperations(...)` adds exactly two stable operations: `list-recurring-hangfire` and `trigger-recurring-hangfire`. It does not open storage while building the catalog or generating a skill. The trigger accepts the actual recurring **`jobId`** at invocation time, so recurring IDs do not become generated command names. Generate/check the catalog skill offline with the normal skill-generator command after composition; only listing or triggering needs a reachable storage provider.
+
+Attach `DangerousOperationConfirmationPolicy` to every CLI and MCP host. It never prompts: a `Confirm` operation requires CLI `--confirm`, and a `Dangerous` operation requires `--confirm --yes`. Missing or insufficient confirmation returns exit code 1 without binding input or contacting Hangfire. The complete CLI/MCP metadata examples and cancellation semantics are in [operation-confirmation.md](development/operation-confirmation.md).
+
+| Need | API | Why |
+|---|---|---|
+| List or trigger existing recurring definitions without rebuilding the catalog | `AddHangfireRecurringOperations(...)` | Primary recurring API; runtime storage access preserves stable operation names and generated skills. |
+| Conventionally discover attributed `HangfireJob` subclasses and enqueue one-off work | `RegisterJobs<TJobBase>(...)` | Primary class-discovery API; conventional base type, execution method, options binding, and diagnostics. Returns the enqueued Hangfire job ID. |
+| Discover every options-based `IHangfireJob<TOptions>` implementation across assemblies | `RegisterAllOptionsJobs(...)` | One-call alternative to one `RegisterJobs<TJobBase, TOptions>(...)` call per closed options family; newly added job/options pairs are discovered automatically. |
+| Discover jobs by `[HangfireJob]` attribute instead of an interface, without touching a pre-existing job hierarchy's own interface list | `RegisterAttributeJobs(...)` | Structural (duck-typed) discovery for brownfield job base classes that already implement their own, unrelated marker interface; see below. |
+| Control candidate types, method selection, argument binding, or generated metadata | `AddHangfireJobTypes(...)` | Advanced generic discovery API for exceptional integrations; not a recurring-job replacement. Returns the enqueued Hangfire job ID. |
+| Enqueue a follow-up job that only runs once a known job ID succeeds, or look up any job's current status by ID | `AddHangfireJobStatusOperations(...)` | Adds the `continue-hangfire-job` and `get-hangfire-job-status` operations; independent of `RegisterJobs`/`AddHangfireJobTypes` and can be composed with either. |
+
+For an options-based hierarchy with several closed `TOptions` types, use the scanning API instead of one explicit registration call per options family:
+
+```csharp
+var catalog = new OperationCatalogBuilder()
+    .RegisterAllOptionsJobs(backgroundJobs, [typeof(MyOptionsJob).Assembly])
+    .Build();
+```
+
+It discovers every concrete class that implements exactly one closed `IHangfireJob<TOptions>` interface, including `HangfireJobWithOptions<TOptions>` subclasses, and creates an operation with that options type as its input. A job implementing multiple closed options interfaces is reported as ambiguous and skipped; register that exceptional job with `RegisterJobs<TJobBase, TOptions>(...)` instead.
+
+## Attribute-based discovery for pre-existing job hierarchies
+
+`RegisterJobs<TJobBase>(...)`/`RegisterAllOptionsJobs(...)` require the discovered type (or a shared base class) to implement `IHangfireJob`/`IHangfireJob<TOptions>` — pure nominal typing via `Type.IsAssignableFrom`. A production job base class often already implements its *own*, unrelated interface with the identical `ExecuteAsync(CancellationToken)`/`ExecuteAsync(TOptions, CancellationToken)` shape, and adding a dependency from that domain library onto this tooling package is undesirable. `[HangfireJob]` opts a type into discovery structurally instead, without requiring any interface at all:
+
+```csharp
+// A pre-existing, brownfield job base class — note it implements its own IExistingJob<TOptions>,
+// not this package's IHangfireJob<TOptions>, and never references DotNetAgentSurface.Hangfire's
+// job interfaces (the [HangfireJob] attribute is the only reference to this package).
+[HangfireJob]
+public abstract class ExistingJobBase<TOptions, TSelf> : IExistingJob<TOptions>
+    where TSelf : ExistingJobBase<TOptions, TSelf>
+{
+    public async Task ExecuteAsync(TOptions options, CancellationToken cancellationToken) { /* ... */ }
+}
+
+var catalog = new OperationCatalogBuilder()
+    .RegisterAttributeJobs(backgroundJobs, [typeof(MyExistingJob).Assembly])
+    .Build();
+```
+
+`[HangfireJob]` is `Inherited`, so annotating a shared base class (as above) is enough to make every concrete subclass discoverable — annotate an individual concrete job type instead when there is no shared base class to mark. Discovery inspects every public `Execute`/`ExecuteAsync` method returning `Task`/`ValueTask`: a single `(CancellationToken)` parameter registers a parameterless job, and a single `(TOptions, CancellationToken)` pair registers an options-based job with `TOptions` inferred from the method's first parameter — no closed generic interface argument required. A type exposing more than one differently-shaped candidate (for example, both a parameterless and an options-based method) is skipped and reported as ambiguous; disambiguate it with `[HangfireJob(typeof(TOptions))]` or a `MethodSelector`. `RegisterAttributeWorkflowTests(services, assemblies, ...)` on `OperationCatalogBuilder` is the equivalent attribute-based entry point for direct, in-process workflow-test execution, mirroring `RegisterAttributeJobs` but invoking the job directly and capturing an `ILogger` transcript instead of enqueueing through `IBackgroundJobClient` — both are purely additive; existing `IHangfireJob`/`IHangfireJob<TOptions>`-based discovery is unaffected.
+
+`RegisterJobs<TJobBase>(...)`, `RegisterAllOptionsJobs(...)`, `RegisterAttributeJobs(...)`, and `AddHangfireJobTypes(...)` register operations whose delegate returns the `string` job ID produced by `IBackgroundJobClient.Create(...)`, so invoking them yields a usable ID instead of `null`. Use that ID with `continue-hangfire-job` (as `parentJobId`) or `get-hangfire-job-status` (as `jobId`):
+
+
+```csharp
+using DotNetAgentSurface.Hangfire;
+
+// HangfireJobStatusOperations.ForJob<TJob>() builds the continuation Job via the same
+// convention-based method discovery RegisterJobs<TJobBase>() uses internally (public
+// Execute/ExecuteAsync method, by name), instead of requiring GetMethod(...) plus a
+// null-coalescing throw at every call site. Use the ForJob<TJob, TOptions>(options) overload
+// for jobs whose execution method also takes an options argument.
+var continuationJob = HangfireJobStatusOperations.ForJob<MyFollowUpJob>();
+
+var catalog = new OperationCatalogBuilder()
+    .AddHangfireJobTypes(backgroundJobs, options => { /* ... */ })
+    .AddHangfireJobStatusOperations(backgroundJobs, storage, continuationJob, options =>
+    {
+        options.DashboardBaseUrl = "https://ops.example.com/hangfire";
+    })
+    .Build();
+```
+
+If a CLI needs to expose more than one continuation target, call `AddHangfireJobStatusOperations` once per target and give each a distinct `ContinuationOperationName` (every operation in a catalog must have a unique name, so registering the default `continue-hangfire-job` name twice throws when the catalog is built). Only the first call needs `get-hangfire-job-status` — set `StatusOperationName = null` on later calls to skip re-adding it, since a single status-lookup operation already works for any job ID regardless of which call created it:
+
+```csharp
+var catalog = new OperationCatalogBuilder()
+    .AddHangfireJobStatusOperations(backgroundJobs, storage, HangfireJobStatusOperations.ForJob<SendReportJob>(), options =>
+    {
+        options.ContinuationOperationName = "continue-with-report-job";
+    })
+    .AddHangfireJobStatusOperations(backgroundJobs, storage, HangfireJobStatusOperations.ForJob<PurgeCacheJob, PurgeCacheOptions>(new PurgeCacheOptions(30)), options =>
+    {
+        options.ContinuationOperationName = "continue-with-purge-cache-job";
+        options.StatusOperationName = null;
+    })
+    .Build();
+```
+
+`continue-hangfire-job` defaults to `AgentSafetyLevel.Confirm` (it enqueues new work) and `get-hangfire-job-status` defaults to `AgentSafetyLevel.Safe` (it only reads storage). `get-hangfire-job-status` returns `null` when the supplied job ID is unknown to Hangfire storage, and includes a dashboard URL only when `DashboardBaseUrl` is configured — Hangfire's dashboard does not expose its own mounted base path at runtime, so callers must supply it.
+
+For migration from the removed eager `AddHangfireRecurringJobs(...)` API, including category/path changes and generated-skill behavior, see [hangfire-recurring-migration.md](development/hangfire-recurring-migration.md).
+
+## SQL Server compatibility suite (opt-in)
+
+`tests\DotNetAgentSurface.Hangfire.Tests\` is fully offline and never touches a database; it runs in every default `dotnet test` invocation, including CI. A separate, opt-in project, `tests\DotNetAgentSurface.Hangfire.SqlServer.Tests\`, exercises `AddHangfireRecurringOperations(...)` against a real `Hangfire.SqlServer` (1.8.25, matching this repository's `Hangfire.Core` pin) storage provider to cover recurring listing, triggering, and Hangfire/storage error translation on a supported provider — not just `Hangfire.InMemory`.
+
+The suite is disabled by default and requires no committed credentials:
+
+- It uses [Testcontainers.MsSql](https://dotnet.testcontainers.org/modules/mssql/) to provision a throwaway, ephemeral SQL Server container (`mcr.microsoft.com/mssql/server:2022-latest` by default) with an auto-generated connection string — there is never a connection string or password to configure or commit.
+- Tests use `[SkippableFact]` (via `Xunit.SkippableFact`) and report as **Skipped** (not Failed) when the suite is not opted in, so it never breaks `dotnet test DotNetAgentSurface.slnx` or CI.
+- If the suite is opted in but Docker is not available or fails to start the container, it fails closed to a clean skip rather than a hard test failure.
+
+To run it locally:
+
+1. Ensure Docker is installed and running.
+2. Set the opt-in environment variable and run the project directly:
+
+   ```powershell
+   $env:DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS = "1"
+   dotnet test tests\DotNetAgentSurface.Hangfire.SqlServer.Tests\DotNetAgentSurface.Hangfire.SqlServer.Tests.csproj
+   ```
+
+Without Docker or the environment variable, the project still builds and its tests report as skipped — this is expected and by design, both locally and in this repository's default CI workflow (which does not set the variable and has no Docker-backed SQL Server provisioned).
+
+To pin the container to a specific image tag (e.g. a fixed cumulative-update build) instead of the floating `2022-latest` default, set `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_IMAGE` before running the suite, for example:
+
+```powershell
+$env:DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_IMAGE = "mcr.microsoft.com/mssql/server:2022-CU14-ubuntu-22.04"
+```

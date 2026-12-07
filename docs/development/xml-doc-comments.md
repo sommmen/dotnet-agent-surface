@@ -139,7 +139,7 @@ MSBuild property, writes normal doc comments, and the tooling picks them up.**
 ## Consumer requirements
 
 A consuming project needs the following. This is documented for consumers in the
-[README](../../README.md#descriptions-from-xml-comments), and the sample hosts
+[XML descriptions guide](../xml-descriptions.md), and the sample hosts
 (`Samples.Cli`, `Samples.CliAndMcp`, `Samples.Mcp`, `Samples.AspNetCore`) opt in through
 `UseXmlDocumentation()` or `XmlOperationDocumentationSource.ProbeAppBaseDirectory()`:
 

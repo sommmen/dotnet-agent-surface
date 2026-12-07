@@ -1,11 +1,68 @@
 # Samples
 
-This folder contains a minimal end-to-end example that demonstrates how a single
-service class can be exposed as both a CLI tool and an MCP server using
+Runnable hosts that expose one task-tracker service, a Hangfire composition and
+an ASP.NET Core API through the MCP, CLI and skill surfaces of
 DotNetAgentSurface, without duplicating any operation definitions.
 
-## Projects
+## Prerequisites
 
+- The .NET SDK pinned in [`global.json`](../global.json). The `LegacyDesktop`
+  sample targets `net472` and runs on Windows only.
+- No credentials or external services: every sample uses in-memory state
+  (SQL Server for Hangfire is an optional edit described below).
+
+## Quick start
+
+From the repository root:
+
+```powershell
+dotnet run --project samples/DotNetAgentSurface.Samples.Cli -- tasks add-task --title "Write docs"
+```
+
+```text
+Id: 1
+Title: Write docs
+Notes: null
+IsCompleted: false
+```
+
+## Sample table
+
+Commands are relative to the repository root and prefixed with
+`dotnet run --project samples/<Sample> --`; the project name drops the
+`DotNetAgentSurface.Samples.` prefix. State is in memory, so it does not carry
+over between processes.
+
+| Sample | Command | Shows | Needs |
+| --- | --- | --- | --- |
+| `Cli` | `tasks list-tasks` | Operation catalog executed by `OperationCommandLineAdapter` | nothing |
+| `Cli` | `tasks add-task --title "Write docs"` | A required and an optional parameter | nothing |
+| `Cli` | `tasks complete-task --id 1` | Operation with an id parameter | task 1 in the same process; a one-shot CLI process starts empty, so use an MCP host for multi-step flows |
+| `Cli` | `tasks remove-task --id 1` | A `Dangerous` operation (no policy registered, so no gate) | task 1 in the same process (see above) |
+| `Cli` | `generate --output skill` | Writing `SKILL.md`, `commands.md` and `schemas.json` | nothing |
+| `Cli` | `check --output skill` | Drift check of the checked-in skill, for CI | nothing |
+| `Mcp` | (none; stdio JSON-RPC) | The catalog as an MCP server on the SDK host builder | an MCP client |
+| `CliAndMcp` | (none) or `mcp` | One executable serving the MCP stdio server | an MCP client |
+| `CliAndMcp` | `cli tasks add-task --title "Write docs"` | The CLI surface of the same composition | nothing |
+| `CliAndMcp` | `cli --audit-name nightly reports export-report --lines 3` | A global option injected into an operation, and a `string` result printed verbatim | nothing |
+| `CliAndMcp` | `version` | A host-owned verb | nothing |
+| `CliAndMcp` | `cli skill generate --out-dir skill` / `cli skill check --out-dir skill` | Skill generation and drift check built into the host | nothing |
+| `Hangfire.Cli` | `Hangfire list-recurring-hangfire` | Stable recurring-job listing over in-memory storage | nothing |
+| `Hangfire.Cli` | `Hangfire trigger-recurring-hangfire --jobId nightly-cleanup` | Fail-closed confirmation: denied, exit 1 | nothing |
+| `Hangfire.Cli` | `Hangfire trigger-recurring-hangfire --jobId nightly-cleanup --confirm` | The same trigger once confirmed | nothing |
+| `Hangfire.Cli` | `generate --output skill` / `check --output skill` | Offline skill snapshot without storage | nothing |
+| `Hangfire.Cli` | `Hangfire workflow tests damage-sync-job --workflowOptions '{"tillAgo":"00:15:00"}' --confirm --yes` | Running a job directly and capturing its log transcript | nothing |
+| `Hangfire` | (none) | Recurring, ad-hoc and attributed Hangfire job discovery, printed as a walkthrough | nothing |
+| `LegacyDesktop` | `greetings greet --name "Ada" --honorific "Dr."` | `Core` and `CommandLine` on real .NET Framework (`netstandard2.0` build) | Windows with the `net472` targeting pack |
+| `AspNetCore` | (none; starts a web host) | The catalog over `GET/POST /operations` plus API Explorer discovery | an HTTP client |
+| `SignalR` | (none; starts a web host) | The four `send-signalr-*` operations through `POST /operations/{name}` | an HTTP client, a SignalR client |
+
+`TaskTracker` is the shared service library and has no entry point.
+
+Where next: the [root README](../README.md), the [development guide](../DEVELOPMENT.md)
+and the [CLI adapter design](../docs/development/cli-adapter.md).
+
+## Projects
 - **DotNetAgentSurface.Samples.TaskTracker** — a small in-memory task tracker
   service annotated with `[AgentOperation]`. This is the single source of
   truth for the sample's behavior; it has no knowledge of the CLI or MCP
@@ -170,10 +227,10 @@ contract exists. This is intentional deny-by-default behavior, not a bug.
 
 ```powershell
 dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- --help
-dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- add-task --title "Write docs"
-dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- list-tasks
-dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- complete-task --id 1
-dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- remove-task --id 1
+dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- tasks add-task --title "Write docs"
+dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- tasks list-tasks
+dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- tasks complete-task --id 1
+dotnet run --project samples\DotNetAgentSurface.Samples.Cli -- tasks remove-task --id 1
 ```
 
 `remove-task` is marked `AgentSafetyLevel.Dangerous` while the other operations
@@ -397,8 +454,8 @@ a WinForms, WPF, or console .NET Framework 4.6.1+ application would reference.
 
 ```powershell
 dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- --help
-dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- greet --name "Ada" --honorific "Dr."
-dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- count-letters --name "banana" --letter a
+dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- greetings greet --name "Ada" --honorific "Dr."
+dotnet run --project samples\DotNetAgentSurface.Samples.LegacyDesktop -- greetings count-letters --name "banana" --letter a
 ```
 
 On Windows with the .NET Framework installed, `dotnet run` builds and launches

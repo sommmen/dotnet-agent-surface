@@ -13,23 +13,28 @@ releases.
 
 ## Related repositories
 
-These repositories consume this library as the `DotNetAgentSurface.*` NuGet
+These repositories consume this library through the `DotNetAgentSurface.*` NuGet
 packages, so they are the real-world callers of the public API and useful for
-judging the impact of a breaking change. Each is usually cloned as a sibling
-folder next to this repository's checkout; otherwise read them on GitHub.
+judging the impact of a breaking change. The direction is one way: they depend
+on this repository; it does not depend on them.
 
 - **Anvilboard** — local-first, single-process issue tracker and dashboard
-  backed by one SQLite file. <https://github.com/sommmen/Anvilboard>
+  backed by one SQLite file. Mechanism: the `DotNetAgentSurface.*` NuGet
+  packages. sibling: `../Anvilboard`; fallback:
+  <https://github.com/sommmen/Anvilboard>.
 - **dotnet-efcore-mcp** — MCP server that queries an existing EF Core
-  application's database by reflecting over its `DbContext`.
-  <https://github.com/sommmen/dotnet-efcore-mcp>
-
+  application's database by reflecting over its `DbContext`. Mechanism: the
+  `DotNetAgentSurface.*` NuGet packages. sibling: `../dotnet-efcore-mcp`;
+  fallback: <https://github.com/sommmen/dotnet-efcore-mcp>.
 ## Project structure
 
-- `src/` — six libraries: `DotNetAgentSurface.Core`, `.CommandLine`, `.Mcp`,
-  `.AspNetCore`, `.Hangfire` and `.SignalR`.
-- `tests/` — one test project per library (xUnit v3 on Microsoft.Testing.Platform).
-- `samples/` — host applications demonstrating each surface.
+- `src/` — seven libraries: `DotNetAgentSurface.Core`, `.CommandLine`, `.Mcp`,
+  `.Hosting`, `.AspNetCore`, `.Hangfire` and `.SignalR`.
+- `tests/` — one test project per library (xUnit v3 on Microsoft.Testing.Platform),
+  plus `DotNetAgentSurface.Hangfire.SqlServer.Tests`, an opt-in Testcontainers suite
+  that skips unless `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS=1`. The Hosting tests also run
+  the `CliAndMcp` sample end to end.
+- `samples/` — host applications demonstrating each surface; see [samples/README.md](samples/README.md).
 - `docs/development/` — design slices; `features/` — feature plans. Open work is tracked as GitHub issues.
 - `DotNetAgentSurface.slnx` — the solution. See
   [DEVELOPMENT.md](DEVELOPMENT.md#repository-layout) for the full layout.
@@ -37,6 +42,14 @@ folder next to this repository's checkout; otherwise read them on GitHub.
 Build with `dotnet build DotNetAgentSurface.slnx` and test with
 `dotnet test DotNetAgentSurface.slnx`. Build output goes to the git-ignored `.a/` folder (artifacts output);
 deleting it is a clean build.
+
+## Review threads
+
+Answer every review thread before resolving it: reply `Fixed in <sha>: <what
+changed>`, or say why it was declined, then resolve it. A silent resolve does
+not count. Post replies as a JSON body with `ghx api --input -`, not
+`-f body=`. The `review-threads` job in `ci.yml` fails `ci` while a thread that
+is not outdated stays unresolved.
 
 ## Commit conventions
 

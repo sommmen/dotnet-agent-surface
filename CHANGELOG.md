@@ -31,6 +31,19 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (ASP.NET Core pipeline mode and catalog shaping)
+
+- `OperationCatalogBuilder.AddFromApiExplorer(IHost app, Action<AspNetCoreApiExplorerOptions>? configure)` registers API Explorer descriptions of a configured, unstarted application. `AspNetCoreInvocationMode.Pipeline` sends each request through the app's full middleware pipeline (built once, lazily, without starting the host). Paths come from the API description, so constrained routes and legacy `UseMvc` controllers work. See [docs/aspnetcore.md](docs/aspnetcore.md#pipeline-mode-and-catalog-shaping).
+- `AspNetCoreApiExplorerOptions`: `ConfigureRequest`, `UseEndpointAuthorizationPolicy`, `Include`, `Category`, `Name`, `SafetyLevel` (HTTP-verb default), `FailOnErrorStatus` and `DescribeFailure`. With options, parameters are typed and required from API Explorer, complex query values are sent as one JSON value, and a non-2xx status fails the call.
+- `AddAgentSurfaceFromApiExplorer(Action<AspNetCoreApiExplorerOptions>, Action<OperationCatalogBuilder, IServiceProvider>?)`; `RunAgentSurfaceCliAsync` applies the options.
+- `AspNetCoreEndpointResponse.Json` and `IsSuccessStatusCode`. JSON bodies serialize as structure.
+- Direct mode now sets `HttpContext.User` to the invocation principal and sets the endpoint feature.
+- Core: an operation parameter of type `OperationInvocationContext` is injected like `IOperationContext`.
+
+### Breaking changes (ASP.NET Core delegate parameters)
+
+- Generated API Explorer operations have an extra ambient `invocationContext` method parameter. It is hidden from inputs, help and schemas. Only code that inspects `OperationDescriptor.MethodParameters` or calls `Method` directly sees it.
+
 ### Fixed (skill line endings)
 
 - Skill `generate` now writes LF line endings on every OS. Before, it used the platform newline, which was CRLF on Windows. Skill `check` now ignores CRLF versus LF, both in the generated files and in the authored-region merge. A skill checked out with `eol=lf` or `core.autocrlf` no longer reports stale, so builds with `AgentSurfaceSkillCheck=true` stop failing.

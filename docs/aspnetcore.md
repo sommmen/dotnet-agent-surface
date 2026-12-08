@@ -29,3 +29,54 @@ builder.Services.AddAgentSurfaceFromApiExplorer((catalog, services) =>
 ```
 
 The provider passed to `configure` is the application's root `IServiceProvider` (`RunAgentSurfaceCliAsync` passes `app.Services`); resolve scoped services through `services.CreateScope()` rather than resolving them directly from the root provider.
+
+## Pipeline mode and catalog shaping
+
+Pass `AspNetCoreApiExplorerOptions` to shape the catalog and run each request through the application's full middleware pipeline. Use it when the CLI should behave like a real request: authentication, authorization policies, localization, exception handling and `IHttpContextAccessor` all run. Call it after the pipeline and routes are configured:
+
+```csharp
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+
+var catalog = new OperationCatalogBuilder()
+    .AddFromType<JobOperations>()
+    .AddFromApiExplorer(app, o =>
+    {
+        o.Invocation = AspNetCoreInvocationMode.Pipeline;
+        o.UseEndpointAuthorizationPolicy = false; // the app's own middleware authenticates
+        o.ConfigureRequest = (http, context) =>
+        {
+            if (context?.Credential is { } token)
+            {
+                http.Request.Headers.Authorization = $"Bearer {token}";
+            }
+
+            return ValueTask.CompletedTask;
+        };
+        o.Include = d => d.ActionDescriptor is ControllerActionDescriptor;
+        o.Category = d => $"api {OperationNaming.ToKebabCase(d.ActionDescriptor.RouteValues["controller"]!)}";
+        o.Name = d => OperationNaming.ToKebabCase(((ControllerActionDescriptor)d.ActionDescriptor).ActionName);
+        o.DescribeFailure = r => r.StatusCode == 401 ? "Pass --token." : null;
+    })
+    .Build();
+```
+
+`AddAgentSurfaceFromApiExplorer(o => ..., configure)` takes the same options, and `RunAgentSurfaceCliAsync` applies them.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `Invocation` | `Direct` | `Direct` calls the matched route endpoint's delegate, without middleware. `Pipeline` builds the app's request pipeline once, on the first call, and never starts the host. The request path comes from the API description with route values substituted, so constrained routes (`{id:guid}`) and legacy `UseMvc` routing work. Requests carry `Host: localhost` and `Accept: application/json`. |
+| `ConfigureRequest` | none | `Func<HttpContext, OperationInvocationContext?, ValueTask>` that runs before each request. It receives the trusted invocation context the host passed to the invoker or the `OperationCommandLineAdapter`. In direct mode `HttpContext.User` is also set to the invocation principal. |
+| `UseEndpointAuthorizationPolicy` | `true` | Evaluates `[Authorize]` against `OperationInvocationContext.Principal` before the call. Turn it off when the pipeline authenticates the request itself. |
+| `Include` | all | `Func<ApiDescription, bool>` filter. |
+| `Category` | `aspnetcore` | `Func<ApiDescription, string>`; whitespace separates command levels (`api orders`). |
+| `Name` | `aspnet_<method>_<path>` | `Func<ApiDescription, string>`; duplicates in one category get `-2`, `-3`. |
+| `SafetyLevel` | by verb | `GET`/`HEAD` are `Safe` with the read-only hint, `DELETE` is `Dangerous` with the destructive hint (`--confirm --yes`), every other verb is `Confirm` (`--confirm`). Gated operations carry a `DangerousOperationConfirmationPolicy`. |
+| `FailOnErrorStatus` | `true` | A non-2xx response fails the call (CLI exit code 1) with `HTTP <code> <reason>`, the body, and the `DescribeFailure` hint. |
+| `DescribeFailure` | none | `Func<AspNetCoreEndpointResponse, string?>` that returns a hint for a failed response. |
+
+With options, parameters are typed from API Explorer. Scalars, enums and `Guid` become typed inputs, so `--help` shows their types and a missing required input exits with code 2. Optional value types are nullable. Route parameters are always required. A complex query value, or a list of complex values, is one JSON input and is sent as one query value, for example `--filter '[{"key":"code","operator":"==","value":"NL"}]'`. Lists of scalars are sent as repeated keys. The request body is the `body` input. A JSON response body is exposed as `AspNetCoreEndpointResponse.Json`, and renderers show it as structure.
+
+Without options, `AddFromApiExplorer(apiExplorer, dataSources, services)` behaves as before: inputs are untyped JSON, every status is a successful result, and the category is `aspnetcore`.

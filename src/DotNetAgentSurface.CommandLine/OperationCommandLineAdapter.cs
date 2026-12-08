@@ -957,7 +957,7 @@ public sealed class OperationCommandLineAdapter
         var commandPath = string.Join(" ", OperationCatalog.GetCategorySegments(operation.Category).Append(OperationNaming.ToKebabCase(operation.Name)));
         var usage = string.Join(" ", parameters.Select(parameter =>
         {
-            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter.ParameterType)}>")}";
+            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter)}>")}";
             return IsRequired(parameter) ? text : $"[{text}]";
         }));
         var lines = new List<string>
@@ -992,7 +992,7 @@ public sealed class OperationCommandLineAdapter
     {
         var flag = $"--{OperationNaming.ToKebabCase(parameter.Name)}";
         var isBoolean = CommandLineValueConverter.IsBoolean(parameter.ParameterType);
-        var text = isBoolean ? $"  {flag} [true|false]" : $"  {flag} <{FriendlyTypeName(parameter.ParameterType, detailed: true)}>";
+        var text = isBoolean ? $"  {flag} [true|false]" : $"  {flag} <{FriendlyTypeName(parameter, detailed: true)}>";
         var traits = new List<string> { IsRequired(parameter) ? "required" : "optional" };
         if (parameter.IsOptional && parameter.DefaultValue is not null && parameter.DefaultValue is not DBNull)
         {
@@ -1024,6 +1024,24 @@ public sealed class OperationCommandLineAdapter
             $"  --{option.FlagName} <value>{(string.IsNullOrWhiteSpace(option.Description) ? string.Empty : " - " + option.Description)}{(option.InjectAs is null ? string.Empty : $" (sets '{OperationNaming.ToKebabCase(option.InjectAs)}' on operations that declare it)")}"));
         lines.Add("Values: '@path' reads a file ('@@' for a literal '@'), '-' reads standard input.");
         return string.Join("\n", lines);
+    }
+
+    private static string FriendlyTypeName(OperationParameterDescriptor parameter, bool detailed = false)
+    {
+        if (parameter.SchemaType is not { } schemaType)
+        {
+            return FriendlyTypeName(parameter.ParameterType, detailed);
+        }
+
+        var name = OperationTypeNames.Format(parameter);
+        if (!detailed)
+        {
+            return name;
+        }
+
+        var model = CommandLineValueConverter.TryGetCollectionElementType(schemaType, out var element) ? element : schemaType;
+        var properties = DescribeProperties(Nullable.GetUnderlyingType(model) ?? model);
+        return properties.Length > 0 ? $"{name[..^1]}: {string.Join(", ", properties)})" : name;
     }
 
     private static string FriendlyTypeName(Type type, bool detailed = false)
@@ -1068,9 +1086,9 @@ public sealed class OperationCommandLineAdapter
             return elementName + "[]" + (detailed ? " (repeatable)" : string.Empty);
         }
 
-        if (target == typeof(object) || target == typeof(JsonElement) || target.FullName == "System.Text.Json.Nodes.JsonNode")
+        if (target == typeof(object) || target == typeof(JsonElement) || target == typeof(JsonDocument) || typeof(System.Text.Json.Nodes.JsonNode).IsAssignableFrom(target))
         {
-            return "JSON";
+            return "json";
         }
 
         if (typeof(System.Collections.IDictionary).IsAssignableFrom(target)
@@ -1079,14 +1097,15 @@ public sealed class OperationCommandLineAdapter
             return "object (JSON map)";
         }
 
-        var properties = detailed
-            ? target.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
-                .Select(static property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
-                .ToArray()
-            : [];
+        var properties = detailed ? DescribeProperties(target) : [];
         return properties.Length > 0 ? $"object (JSON: {string.Join(", ", properties)})" : "object (JSON)";
     }
+
+    private static string[] DescribeProperties(Type type) =>
+        type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
+            .Select(static property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
+            .ToArray();
     /// <summary>
     /// A single level of the category tree: operations reachable directly at this level (keyed by name and by
     /// each alias, case-insensitively) plus nested category nodes (keyed by category segment, case-insensitively).

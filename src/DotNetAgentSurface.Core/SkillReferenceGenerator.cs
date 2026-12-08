@@ -345,7 +345,7 @@ public sealed class SkillReferenceGenerator
                 builder.AppendLine("### Parameters");
                 foreach (var parameter in parameters)
                 {
-                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({parameter.ParameterType.Name}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
+                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({OperationTypeNames.Format(parameter)}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
                 }
             }
 
@@ -409,7 +409,7 @@ public sealed class SkillReferenceGenerator
                 builder.AppendLine("### Parameters");
                 foreach (var parameter in parameters)
                 {
-                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({parameter.ParameterType.Name}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
+                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({OperationTypeNames.Format(parameter)}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
                 }
             }
 

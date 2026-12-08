@@ -307,6 +307,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return async (inputs, context, ct) => await InvokeAsync(inputs, context, ct);
     }
 
+    /// <summary>Gets the declared model type of each JSON-valued input of the delegate made by <see cref="CreateDelegate"/>, keyed by parameter name.</summary>
+    internal IReadOnlyDictionary<string, Type> SchemaTypes { get; private set; } = new Dictionary<string, Type>();
+
     /// <summary>Creates a delegate for this endpoint that accepts JsonElement parameters and returns AspNetCoreEndpointResponse.</summary>
     internal Delegate CreateDelegate(IList<ApiParameterDescription> parameters, bool typed = false)
     {
@@ -336,6 +339,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         }
 
         _inputs = inputs;
+        SchemaTypes = inputs
+            .Where(static input => input.Type == typeof(JsonElement?) && input.SchemaType is not null)
+            .ToDictionary(static input => input.ParameterName, static input => input.SchemaType!, StringComparer.Ordinal);
         var parameterTypes = inputs
             .Select(static input => input.Type)
             .Append(typeof(OperationInvocationContext))
@@ -448,6 +454,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                 Type = MergeTypes(queries.Select(static input => input.Type)),
                 IsOptional = queries.All(static input => input.IsOptional),
                 DefaultValue = null,
+                SchemaType = queries.Select(static input => input.SchemaType).FirstOrDefault(static type => type is not null),
             });
         }
 
@@ -639,6 +646,8 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     {
         public bool MirrorToQuery { get; init; }
 
+        public Type? SchemaType { get; init; }
+
         public static InvocationInput? Create(ApiParameterDescription parameter, bool typed)
         {
             InvocationInputSource source;
@@ -652,7 +661,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             }
             else if (parameter.Source == BindingSource.Body)
             {
-                return new InvocationInput("body", "body", InvocationInputSource.Body, typeof(JsonElement?), typed && !parameter.IsRequired, null, typed);
+                return new InvocationInput("body", "body", InvocationInputSource.Body, typeof(JsonElement?), typed && !parameter.IsRequired, null, typed) { SchemaType = DeclaredModelType(parameter) };
             }
             else
             {
@@ -661,7 +670,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
 
             if (!typed)
             {
-                return new InvocationInput(parameter.Name, parameter.Name, source, typeof(JsonElement?), false, null, false);
+                return new InvocationInput(parameter.Name, parameter.Name, source, typeof(JsonElement?), false, null, false) { SchemaType = DeclaredModelType(parameter) };
             }
 
             var required = parameter.IsRequired || source == InvocationInputSource.Path;
@@ -670,8 +679,11 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                 && (Nullable.GetUnderlyingType(type) ?? type) == value.GetType()
                 ? value
                 : null;
-            return new InvocationInput(ToParameterName(parameter.Name), parameter.Name, source, type, !required, defaultValue, true);
+            return new InvocationInput(ToParameterName(parameter.Name), parameter.Name, source, type, !required, defaultValue, true) { SchemaType = type == typeof(JsonElement?) ? DeclaredModelType(parameter) : null };
         }
+
+        private static Type? DeclaredModelType(ApiParameterDescription parameter) =>
+            parameter.Type is { } declared && declared != typeof(object) && (Nullable.GetUnderlyingType(declared) ?? declared) != typeof(JsonElement) ? declared : null;
 
         private static Type MapType(Type? declared, bool required)
         {

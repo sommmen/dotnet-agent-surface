@@ -16,7 +16,8 @@ public sealed class OperationDescriptor
         OperationHints? hints = null,
         MethodInfo? documentationMethod = null,
         string? fallbackDescription = null,
-        IReadOnlyCollection<string>? expandedParameters = null)
+        IReadOnlyCollection<string>? expandedParameters = null,
+        IReadOnlyDictionary<string, Type>? parameterSchemaTypes = null)
     {
         Method = method;
         BoundTarget = boundTarget;
@@ -35,8 +36,11 @@ public sealed class OperationDescriptor
         MethodParameters = Array.AsReadOnly(method.GetParameters().Select(parameter =>
         {
             var paramName = parameter.Name ?? throw new ArgumentException($"Method parameter at index {Array.IndexOf(method.GetParameters(), parameter)} has no name.");
-            return new OperationParameterDescriptor(parameter, ResolveParameterDescription(parameter, documentation, paramName));
+            Type? schemaType = null;
+            parameterSchemaTypes?.TryGetValue(paramName, out schemaType);
+            return new OperationParameterDescriptor(parameter, ResolveParameterDescription(parameter, documentation, paramName), schemaType);
         }).ToArray());
+        ValidateSchemaTypes(Name, method, parameterSchemaTypes);
         Expansions = CreateExpansions(Name, method, expandedParameters);
         Parameters = Expansions.Count == 0
             ? MethodParameters
@@ -44,6 +48,17 @@ public sealed class OperationDescriptor
                 .SelectMany(parameter => Expansions.TryGetValue(parameter.Name, out var expansion) ? expansion.Members : [parameter])
                 .ToArray());
         EnsureUniqueParameterNames();
+    }
+
+    private static void ValidateSchemaTypes(string operationName, MethodInfo method, IReadOnlyDictionary<string, Type>? parameterSchemaTypes)
+    {
+        foreach (var parameterName in parameterSchemaTypes?.Keys ?? [])
+        {
+            if (!method.GetParameters().Any(candidate => candidate.Name == parameterName))
+            {
+                throw new OperationCatalogException($"Operation '{operationName}' cannot set a schema type for parameter '{parameterName}': the method has no parameter with that name.");
+            }
+        }
     }
 
     private static IReadOnlyDictionary<string, ParameterExpansion> CreateExpansions(string operationName, MethodInfo method, IReadOnlyCollection<string>? expandedParameters)
@@ -167,8 +182,9 @@ public sealed class OperationDescriptor
 
 public sealed class OperationParameterDescriptor
 {
-    internal OperationParameterDescriptor(ParameterInfo parameter, string? description = null)
+    internal OperationParameterDescriptor(ParameterInfo parameter, string? description = null, Type? schemaType = null)
     {
+        SchemaType = schemaType;
         Name = parameter.Name ?? throw new ArgumentException("Operation parameters must have names.", nameof(parameter));
         Description = description;
         ParameterType = parameter.ParameterType;
@@ -201,6 +217,12 @@ public sealed class OperationParameterDescriptor
     public string? Description { get; }
 
     public Type ParameterType { get; }
+
+    /// <summary>
+    /// Gets the declared model type a JSON-valued input (for example an API Explorer request body) is deserialized into by the
+    /// target, used for display and input schemas. It is <see langword="null"/> when <see cref="ParameterType"/> is the model.
+    /// </summary>
+    public Type? SchemaType { get; }
 
     public bool IsOptional { get; }
 

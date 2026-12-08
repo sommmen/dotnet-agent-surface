@@ -76,6 +76,23 @@ public sealed class OperationSchemaGeneratorTests
         }
     }
 
+    [Fact]
+    public void GenerateInputSchema_uses_the_model_schema_for_parameters_with_a_schema_type()
+    {
+        var operation = new OperationCatalogBuilder()
+            .Add("probe", "Probe", (JsonElement? body, int count) => 1, options => options.ParameterSchemaTypes["body"] = typeof(BodyModel))
+            .Build().Operations.Single();
+
+        var schema = new OperationSchemaGenerator().GenerateInputSchema(operation).RootElement;
+
+        var body = schema.GetProperty("properties").GetProperty("body");
+        Assert.True(body.GetProperty("properties").TryGetProperty("displayName", out _));
+        Assert.True(body.GetProperty("properties").TryGetProperty("code", out _));
+        Assert.Equal(["body", "count"], schema.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
+    }
+
+    private sealed record BodyModel(string DisplayName, int Code);
+
     private sealed class SchemaOperations
     {
         [AgentOperation("schema", "Creates a schema")]

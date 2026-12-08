@@ -276,6 +276,32 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
         return schemas;
     }
 
+    [Fact]
+    public void Generate_prints_csharp_type_names_instead_of_clr_names()
+    {
+        var catalog = OperationCatalog.Discover(typeof(TypedOperations));
+        var generator = new SkillReferenceGenerator();
+
+        generator.Generate(catalog, _outputDirectory);
+
+        var skill = File.ReadAllText(Path.Combine(_outputDirectory, "SKILL.md"));
+        var commands = File.ReadAllText(Path.Combine(_outputDirectory, "references", "commands.md"));
+        Assert.Contains("(int)", commands);
+        Assert.Contains("(int?)", commands);
+        Assert.Contains("(string[])", commands);
+        Assert.DoesNotContain("`1", commands);
+        Assert.DoesNotContain("Int32", commands);
+        Assert.DoesNotContain("Int32", skill);
+    }
+
+    private sealed class TypedOperations
+    {
+        [AgentOperation("typed", "Typed parameters")]
+        public void Typed(int a, int? b, List<string> c)
+        {
+        }
+    }
+
     private static OperationCatalog BuildSyntheticCatalog(int categoryCount, int operationsPerCategory)
     {
         var builder = new OperationCatalogBuilder();

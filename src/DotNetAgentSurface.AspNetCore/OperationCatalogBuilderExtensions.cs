@@ -201,6 +201,11 @@ public static class OperationCatalogBuilderExtensions
                     registration.DocumentationMethod = handler;
                     registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
                     registration.Category = category;
+                    foreach (var (parameterName, schemaType) in invocation.SchemaTypes)
+                    {
+                        registration.ParameterSchemaTypes[parameterName] = schemaType;
+                    }
+
                     registration.PolicyMetadata.AddRange(metadata);
                     if (settings.UseEndpointAuthorizationPolicy)
                     {

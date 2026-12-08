@@ -376,6 +376,58 @@ public sealed class PipelineInvocationTests
         })
         .Build();
 
+    [Fact]
+    public async Task Body_and_complex_query_inputs_expose_their_model_type_in_help_skill_and_schemas()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = CreateShapedCatalog(app);
+        var create = catalog.Operations.Single(candidate => candidate.Name == "create");
+        var search = catalog.Operations.Single(candidate => candidate.Name == "search");
+
+        Assert.Equal(typeof(PipelinePayload), create.Parameters.Single(parameter => parameter.Name == "body").SchemaType);
+        Assert.Equal(typeof(List<PipelineFilter>), search.Parameters.Single(parameter => parameter.Name == "Filter").SchemaType);
+
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services), new ToonAgentOutputRenderer());
+        var createHelp = (await adapter.ExecuteAsync(["items", "create", "--help"], TestContext.Current.CancellationToken)).Output;
+        Assert.Contains("--body <json (PipelinePayload)>", createHelp);
+        Assert.Contains("json (PipelinePayload: value)", createHelp);
+        var searchHelp = (await adapter.ExecuteAsync(["items", "search", "--help"], TestContext.Current.CancellationToken)).Output;
+        Assert.Contains("json (PipelineFilter[])", searchHelp);
+        Assert.Contains("json (PipelineFilter[]: key, operator, value)", searchHelp);
+
+        var output = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-{Guid.NewGuid():N}");
+        try
+        {
+            new SkillReferenceGenerator().Generate(catalog, output);
+            var commands = File.ReadAllText(Path.Combine(output, "references", "commands.md"));
+            Assert.Contains("(json (PipelinePayload))", commands);
+            Assert.Contains("(json (PipelineFilter[]))", commands);
+            Assert.DoesNotContain('`' + "1", commands);
+        }
+        finally
+        {
+            if (Directory.Exists(output))
+            {
+                Directory.Delete(output, recursive: true);
+            }
+        }
+
+        using var bodySchema = new OperationSchemaGenerator().GenerateInputSchema(create);
+        Assert.True(bodySchema.RootElement.GetProperty("properties").GetProperty("body").GetProperty("properties").TryGetProperty("value", out _));
+    }
+
+    [Fact]
+    public async Task Unshaped_body_input_also_carries_its_schema_type()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options => options.Invocation = AspNetCoreInvocationMode.Pipeline)
+            .Build();
+        var create = catalog.Operations.Single(candidate => candidate.Name == "aspnet_post_pipeline_items");
+
+        Assert.Equal(typeof(PipelinePayload), create.Parameters.Single(parameter => parameter.Name == "body").SchemaType);
+    }
+
     private static OperationCatalog CreateShapedCatalog(WebApplication app) => new OperationCatalogBuilder()
         .AddFromApiExplorer(app, options =>
         {

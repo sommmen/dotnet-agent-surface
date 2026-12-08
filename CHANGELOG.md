@@ -37,6 +37,11 @@ versioning and removals go through a deprecation cycle.
 - Sharded skills now split schemas like commands: `references/schemas/<category-slug>.json` next to each `references/commands/<category-slug>.md`, which links to it. `references/schemas.json` is only written for unsharded skills and is deleted by `generate` (and reported stale by `check`) once a skill is sharded. **Migration:** regenerate; read schemas from the category file.
 - MCP: when an operation name occurs in more than one category, each of those tools is named after its full command path joined with `_` (`api_country_get`), because MCP tool names must be unique. Unambiguous names are unchanged. `McpOperationAdapter.GetToolName(operation)` returns the tool name; `OperationCatalog.GetCommandPath(operation)` returns the command path.
 
+### Added and changed (type names)
+
+- `OperationTypeNames.Format(Type)` and `Format(OperationParameterDescriptor)` render C#-style type names. `OperationParameterDescriptor.SchemaType` is the declared model type behind a JSON-valued input, set through `OperationRegistrationOptions.ParameterSchemaTypes` (parameter name to model type). The input schema of such a parameter is the model's JSON schema.
+- ASP.NET Core API Explorer operations fill `SchemaType` for the request body and for complex query inputs, so help shows `--body <json (CountryMutateModel)>` and lists the model's properties, and the skill shows `(json (CountryMutateModel))`.
+- Skill command references now print C# type names such as `string`, `int?` and `string[]` instead of `String`, `Nullable`1` and `List`1`. **Migration:** regenerate committed skills. The CLI help word for JSON-valued flags is lowercase `json` instead of `JSON`.
 ### Added (ASP.NET Core pipeline mode and catalog shaping)
 
 - Inputs that API Explorer reports more than once under the same name (case-insensitive) collapse into one input. A route parameter also bound from the query (`{storeId}` plus a `[FromQuery]` model's `StoreId`) keeps routing and sends its value to the query once. A query key bound by both a model property and a parameter (`CategoryIds` and `Guid[]? categoryIds`) is sent once; its type is the shared type, the array when one type is the array of the other, and JSON otherwise.

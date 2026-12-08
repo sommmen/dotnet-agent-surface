@@ -51,6 +51,18 @@ public sealed class OperationSchemaGenerator
                 Flatten(operation, root, properties, inference);
             }
 
+            foreach (var parameter in operation.Parameters.Where(static parameter => parameter.SchemaType is not null && !parameter.IsAmbient))
+            {
+                if (properties.ContainsKey(parameter.Name))
+                {
+                    var model = AIJsonUtilities.CreateJsonSchema(
+                        parameter.SchemaType,
+                        description: parameter.Description,
+                        serializerOptions: _serializerOptions,
+                        inferenceOptions: inference);
+                    properties[parameter.Name] = JsonNode.Parse(model.GetRawText());
+                }
+            }
             foreach (var parameter in operation.Parameters)
             {
                 if (!string.IsNullOrWhiteSpace(parameter.Description)

@@ -17,4 +17,4 @@ Requests that a currently registered recurring job be triggered. By default the 
 - Idempotent: `no`
 
 ### Parameters
-- `--job-id` (String), required
+- `--job-id` (string), required

@@ -265,24 +265,61 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
     }
 
-    // A route value bound again from the query string (for example a [FromQuery] model with a StoreId next to a {storeId}
-    // route) is one input: its value is sent to both places.
+    // ApiExplorer reports one input per binding site, so a route value that a [FromQuery] model also binds, or a query key
+    // bound by both a model property and a parameter, appears more than once. Those collapse into one input: a route
+    // input keeps routing and mirrors its value to the query string; query duplicates are sent once.
     private static InvocationInput[] MergeRouteAndQueryInputs(InvocationInput[] inputs)
     {
-        var routeKeys = inputs
-            .Where(static input => input.Source == InvocationInputSource.Path)
-            .Select(static input => input.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var mirroredKeys = inputs
-            .Where(input => input.Source == InvocationInputSource.Query && routeKeys.Contains(input.Key))
-            .Select(static input => input.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return inputs
-            .Where(input => !(input.Source == InvocationInputSource.Query && mirroredKeys.Contains(input.Key)))
-            .Select(input => input.Source == InvocationInputSource.Path && mirroredKeys.Contains(input.Key)
-                ? input with { MirrorToQuery = true }
-                : input)
-            .ToArray();
+        var merged = new List<InvocationInput>();
+        foreach (var group in inputs.GroupBy(static input => input.Source == InvocationInputSource.Body ? "\0body" : input.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var members = group.ToArray();
+            if (members.Length == 1 || members[0].Source == InvocationInputSource.Body)
+            {
+                merged.AddRange(members);
+                continue;
+            }
+
+            var route = members.FirstOrDefault(static input => input.Source == InvocationInputSource.Path);
+            var queries = members.Where(static input => input.Source == InvocationInputSource.Query).ToArray();
+            if (route is not null)
+            {
+                merged.Add(route with { MirrorToQuery = queries.Length > 0 });
+                continue;
+            }
+
+            var preferred = queries.FirstOrDefault(static input => char.IsLower(input.ParameterName[0])) ?? queries[0];
+            merged.Add(preferred with
+            {
+                Type = MergeTypes(queries.Select(static input => input.Type)),
+                IsOptional = queries.All(static input => input.IsOptional),
+                DefaultValue = null,
+            });
+        }
+
+        return [.. merged];
+    }
+
+    // Prefer the most specific shape: identical types stay, a collection beats its element type, anything else is JSON.
+    private static Type MergeTypes(IEnumerable<Type> types)
+    {
+        var distinct = types.Distinct().ToArray();
+        if (distinct.Length == 1)
+        {
+            return distinct[0];
+        }
+
+        var arrays = distinct.Where(static type => type.IsArray).Distinct().ToArray();
+        if (arrays.Length == 1)
+        {
+            var element = arrays[0].GetElementType()!;
+            if (distinct.All(type => type == arrays[0] || (Nullable.GetUnderlyingType(type) ?? type) == element))
+            {
+                return arrays[0];
+            }
+        }
+
+        return typeof(JsonElement?);
     }
 
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)

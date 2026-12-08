@@ -77,8 +77,8 @@ public sealed class AspNetCoreApiExplorerOptions
     public Func<AspNetCoreEndpointResponse, string?>? DescribeFailure { get; set; }
 
     /// <summary>
-    /// Gets or sets a callback for a description that cannot become an operation, for example because two inputs share a
-    /// name or it has more than one body. The description is skipped and the rest of the catalog is still built. The default
+    /// Gets or sets a callback for a description that cannot become an operation, for example because it has more than
+    /// one body. Inputs repeated under the same name are merged, not skipped. The description is skipped and the rest of the catalog is still built. The default
     /// skips silently.
     /// </summary>
     public Action<ApiDescription, string>? OnSkipped { get; set; }

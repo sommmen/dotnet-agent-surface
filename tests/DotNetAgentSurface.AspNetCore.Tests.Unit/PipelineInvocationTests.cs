@@ -276,6 +276,35 @@ public sealed class PipelineInvocationTests
         Assert.Equal("pvc", body.GetProperty("term").GetString());
     }
 
+    [Fact]
+    public async Task Query_inputs_repeated_by_a_query_model_and_a_route_collapse_into_one_input_each()
+    {
+        await using var app = CreatePipelineApplication();
+        var skipped = new List<string>();
+        var catalog = CreateConflictCatalog(app, skipped);
+        Assert.DoesNotContain(skipped, reason => reason.Contains("search", StringComparison.Ordinal));
+        var operation = catalog.Operations.Single(candidate => candidate.Name == "searchproducts");
+        var inputs = operation.Parameters.Where(parameter => !parameter.IsAmbient).ToArray();
+        Assert.Equal(1, inputs.Count(parameter => parameter.Name.Equals("categoryIds", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(typeof(Guid[]), inputs.Single(parameter => parameter.Name.Equals("categoryIds", StringComparison.OrdinalIgnoreCase)).ParameterType);
+        var storeId = Assert.Single(inputs, parameter => parameter.Name.Equals("storeId", StringComparison.OrdinalIgnoreCase));
+        Assert.True(storeId.IsRequired);
+        var (store, first, second) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        var result = await new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services), new DotNetAgentSurface.CommandLine.JsonAgentOutputRenderer())
+            .ExecuteAsync(["conflicts", "searchproducts", "--store-id", store.ToString(), "--category-ids", first.ToString(), "--category-ids", second.ToString(), "--term", "pvc", "--output", "json"], TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        using var output = JsonDocument.Parse(result.Output);
+        var body = output.RootElement.GetProperty("Body");
+        Assert.Equal(store, body.GetProperty("route").GetGuid());
+        Assert.Equal(store, body.GetProperty("modelStoreId").GetGuid());
+        Assert.Equal([first, second], body.GetProperty("categoryIds").EnumerateArray().Select(value => value.GetGuid()));
+        Assert.Equal([first, second], body.GetProperty("modelCategoryIds").EnumerateArray().Select(value => value.GetGuid()));
+        Assert.Equal(2, body.GetProperty("rawCategoryIdCount").GetInt32());
+        Assert.Equal("pvc", body.GetProperty("term").GetString());
+    }
+
     [Theory]
     [InlineData(AspNetCoreInvocationMode.Pipeline)]
     [InlineData(AspNetCoreInvocationMode.Direct)]
@@ -289,15 +318,15 @@ public sealed class PipelineInvocationTests
         Assert.Contains(catalog.Operations, operation => operation.Name == "products");
         Assert.DoesNotContain(catalog.Operations, operation => operation.Name == "ambiguous");
         var reason = Assert.Single(skipped);
-        Assert.Contains("GET /pipeline/conflicts/ambiguous", reason);
-        Assert.Contains("duplicate", reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("POST /pipeline/conflicts/ambiguous", reason);
+        Assert.Contains("body", reason, StringComparison.OrdinalIgnoreCase);
     }
 
     private static OperationCatalog CreateConflictCatalog(WebApplication app, List<string> skipped, AspNetCoreInvocationMode mode = AspNetCoreInvocationMode.Pipeline) => new OperationCatalogBuilder()
         .AddFromApiExplorer(app, options =>
         {
             options.Invocation = mode;
-            options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineConflicts";
+            options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName is "PipelineConflicts" or "PipelineTwoBodies";
             options.Category = _ => "conflicts";
             options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
             options.OnSkipped = (description, reason) => skipped.Add($"{description.HttpMethod} /{description.RelativePath}: {reason}");
@@ -384,8 +413,34 @@ public sealed class PipelineConflictsController : ControllerBase
     [HttpGet("products/{storeId}")]
     public IActionResult Products(Guid storeId, [FromQuery] PipelineSearch search) => Ok(new { route = storeId, query = search.StoreId, term = search.Term });
 
-    [HttpGet("ambiguous")]
-    public IActionResult Ambiguous([FromQuery(Name = "q")] string? first, [FromQuery(Name = "Q")] string? second) => Ok();
+    [HttpGet("search/{storeId:guid}")]
+    public IActionResult SearchProducts([FromQuery] PipelineProductSearchRequest request, [FromQuery] Guid[]? categoryIds, [FromServices] IHttpContextAccessor accessor, [FromRoute] Guid storeId) => Ok(new
+    {
+        route = storeId,
+        modelStoreId = request.StoreId,
+        categoryIds,
+        modelCategoryIds = request.CategoryIds,
+        rawCategoryIdCount = accessor.HttpContext!.Request.Query["categoryIds"].Count,
+        term = request.Term,
+    });
+
+}
+
+[ApiExplorerSettings(IgnoreApi = false)]
+[Route("pipeline/conflicts")]
+public sealed class PipelineTwoBodiesController : ControllerBase
+{
+    [HttpPost("ambiguous")]
+    public IActionResult Ambiguous([FromBody] PipelinePayload first, [FromBody] PipelinePayload second) => Ok();
+}
+
+public sealed class PipelineProductSearchRequest
+{
+    public Guid? StoreId { get; set; }
+
+    public List<Guid>? CategoryIds { get; set; }
+
+    public string? Term { get; set; }
 }
 
 public sealed class PipelineSearch

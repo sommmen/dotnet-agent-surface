@@ -82,6 +82,14 @@ public static class OperationCatalogBuilderExtensions
             pipeline);
     }
 
+    internal static OperationCatalogBuilder AddFromApiExplorer(
+        this OperationCatalogBuilder builder,
+        IApiDescriptionGroupCollectionProvider apiExplorer,
+        IEnumerable<EndpointDataSource> endpointDataSources,
+        IServiceProvider applicationServices,
+        AspNetCoreApiExplorerOptions? options)
+        => builder.AddFromApiExplorerCore(apiExplorer, endpointDataSources, applicationServices, options, null);
+
     private static OperationCatalogBuilder AddFromApiExplorerCore(
         this OperationCatalogBuilder builder,
         IApiDescriptionGroupCollectionProvider apiExplorer,

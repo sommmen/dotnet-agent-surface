@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DotNetAgentSurface.AspNetCore.Tests.Unit;
@@ -80,5 +81,43 @@ public sealed class AgentSurfaceServiceCollectionExtensionsTests
         }
     }
 
-}
+    [Fact]
+    public async Task Run_cli_uses_api_explorer_options_registered_with_the_services()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddControllers().AddApplicationPart(typeof(PipelineItemsController).Assembly);
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddAgentSurfaceFromApiExplorer(options =>
+        {
+            options.Invocation = AspNetCoreInvocationMode.Pipeline;
+            options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineItems";
+            options.Category = _ => "api items";
+            options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
+        });
+        await using var app = builder.Build();
+        app.MapControllers();
+        var id = Guid.NewGuid().ToString();
 
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Console.SetOut(output);
+        Console.SetError(error);
+        try
+        {
+            var found = await app.RunAgentSurfaceCliAsync(["api", "items", "getbyid", "--id", id], cancellationToken: TestContext.Current.CancellationToken);
+            var missing = await app.RunAgentSurfaceCliAsync(["api", "items", "getbyid"], cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, found);
+            Assert.Contains(id, output.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(2, missing);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+        }
+    }
+}

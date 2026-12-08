@@ -91,7 +91,7 @@ Without options, `AddFromApiExplorer(apiExplorer, dataSources, services)` behave
 
 ## Generic HTTP commands
 
-`AddApiExplorerHttpCommands` replaces hundreds of per-endpoint operations with seven generic commands that call any route in-process through the full middleware pipeline. The catalog stays tiny, so `--help` and the generated skill stay short however large the API is. The pipeline is built once on first use and the host is never started; call it after routes and middleware are configured.
+`AddApiExplorerHttpCommands` replaces hundreds of per-endpoint operations with seven generic commands that call any route in-process through the full middleware pipeline. The catalog stays tiny, so `--help` and the generated skill stay short however large the API is. The pipeline is built once on first use and the host is never started; call it after routes and middleware are configured. A request is only sent when its path resolves to an exposed route: the path is decoded once, matched against the routes that `Include`, `[AgentSurfaceIgnore]` and API Explorer leave in, and the endpoint the application's router then selects must be that same route, so a more specific excluded or hidden endpoint is never reached through a broader included one (exit 2).
 
 ```csharp
 var catalog = new OperationCatalogBuilder()

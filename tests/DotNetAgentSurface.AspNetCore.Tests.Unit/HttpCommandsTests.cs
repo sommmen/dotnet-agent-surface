@@ -3,6 +3,7 @@ using DotNetAgentSurface.CommandLine;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -337,6 +338,109 @@ public sealed class HttpCommandsTests
         Assert.Equal(["get"], catalog.Operations.Select(operation => operation.Name));
     }
 
+    [Theory]
+    [InlineData("rx/1%3F/secret")]
+    [InlineData("rx/1%23/secret")]
+    public async Task An_encoded_query_or_fragment_character_cannot_reach_an_excluded_route(string path)
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app, ExcludeWebhooks);
+
+        var result = await RunAsync(app, catalog, "get", path);
+
+        Assert.Equal(0, counter.Hits("secret"));
+        Assert.Equal(2, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task An_encoded_query_character_stays_part_of_the_route_value()
+    {
+        await using var app = CreateApp();
+        var catalog = CreateCatalog(app, ExcludeWebhooks);
+
+        var result = await RunAsync(app, catalog, "get", "rx/a%3Fb", "--output", "json");
+
+        Assert.Equal(0, result.ExitCode);
+        using var document = JsonDocument.Parse(result.Output);
+        Assert.Equal("a?b", document.RootElement.GetProperty("Body").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task A_more_specific_route_excluded_by_Include_is_not_reachable_through_a_broader_included_route()
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app, ExcludeWebhooks);
+
+        var broader = await RunAsync(app, catalog, "post", "rx/7", "--confirm");
+        var excluded = await RunAsync(app, catalog, "post", "rx/webhooks", "--confirm");
+
+        Assert.Equal(0, broader.ExitCode);
+        Assert.Equal(1, counter.Hits("broad"));
+        Assert.Equal(0, counter.Hits("webhook"));
+        Assert.Equal(2, excluded.ExitCode);
+        Assert.Contains("not exposed", excluded.Error);
+    }
+
+    [Fact]
+    public async Task A_route_hidden_from_API_Explorer_is_not_reachable_through_a_broader_included_route()
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app, ExcludeWebhooks);
+
+        var hidden = await RunAsync(app, catalog, "get", "rx/hidden");
+        var normal = await RunAsync(app, catalog, "get", "rx/5");
+
+        Assert.Equal(0, counter.Hits("hidden"));
+        Assert.Equal(2, hidden.ExitCode);
+        Assert.Equal(0, normal.ExitCode);
+        Assert.Contains("StatusCode: 200", normal.Output);
+    }
+
+    [Fact]
+    public async Task A_minimal_API_route_is_sent_and_a_route_ignored_with_metadata_is_not()
+    {
+        await using var app = PipelineInvocationTests.CreatePipelineApplication(builder =>
+        {
+            builder.Services.AddSingleton(new HttpCallCounter());
+            builder.Services.AddEndpointsApiExplorer();
+        });
+        app.MapGet("/rxmin/{id}", (string id) => Results.Ok(new { id }));
+        app.MapGet("/rxmin/ignored", () => Results.Ok(new { ignored = true })).WithMetadata(new AgentSurfaceIgnoreAttribute());
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        var catalog = CreateCatalog(app);
+
+        var included = await RunAsync(app, catalog, "get", "rxmin/3");
+        var ignored = await RunAsync(app, catalog, "get", "rxmin/ignored");
+
+        Assert.True(included.ExitCode == 0, included.Error);
+        Assert.Contains("StatusCode: 200", included.Output);
+        Assert.Equal(2, ignored.ExitCode);
+    }
+
+    [Fact]
+    public async Task Routes_and_route_do_not_list_excluded_or_hidden_endpoints()
+    {
+        await using var app = CreateApp();
+        var catalog = CreateCatalog(app, ExcludeWebhooks);
+
+        var routes = await RunAsync(app, catalog, "routes", "--prefix", "rx", "--output", "json");
+        var route = await RunAsync(app, catalog, "route", "get", "rx/hidden");
+
+        Assert.Equal(0, routes.ExitCode);
+        Assert.Contains("rx/{id}", routes.Output);
+        foreach (var excluded in new[] { "secret", "webhooks", "hidden" })
+        {
+            Assert.DoesNotContain(excluded, routes.Output);
+            Assert.DoesNotContain(excluded, route.Output);
+        }
+    }
+
+    private static void ExcludeWebhooks(ApiExplorerHttpCommandOptions options)
+        => options.Include = description => description.RelativePath?.StartsWith("rx/webhooks", StringComparison.OrdinalIgnoreCase) != true;
+
     [Fact]
     public async Task Shortcuts_that_collide_with_built_in_parameters_are_rejected()
     {
@@ -350,6 +454,7 @@ public sealed class HttpCallCounter
 {
     private int _posts;
     private int _deletes;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _hits = new();
 
     public int Posts => _posts;
 
@@ -360,6 +465,10 @@ public sealed class HttpCallCounter
     public void Post() => Interlocked.Increment(ref _posts);
 
     public void Delete() => Interlocked.Increment(ref _deletes);
+
+    public void Hit(string name) => _hits.AddOrUpdate(name, 1, static (_, count) => count + 1);
+
+    public int Hits(string name) => _hits.GetValueOrDefault(name);
 }
 
 [ApiController]
@@ -401,4 +510,42 @@ public sealed class HttpCommandsController(HttpCallCounter counter) : Controller
 
     [HttpGet("pdf")]
     public IActionResult Pdf() => File(new byte[] { 0, 1, 2, 255 }, "application/pdf", "report.pdf");
+}
+
+[ApiController]
+[Route("rx")]
+public sealed class RxController(HttpCallCounter counter) : ControllerBase
+{
+    [HttpGet("{id}")]
+    public IActionResult Get(string id) => Ok(new { id });
+
+    [HttpPost("{id}")]
+    public IActionResult Post(string id)
+    {
+        counter.Hit("broad");
+        return Ok(new { id });
+    }
+
+    [AgentSurfaceIgnore]
+    [HttpGet("{id}/secret")]
+    public IActionResult Secret(string id)
+    {
+        counter.Hit("secret");
+        return Ok(new { id, secret = true });
+    }
+
+    [HttpPost("webhooks")]
+    public IActionResult Webhook()
+    {
+        counter.Hit("webhook");
+        return Ok(new { webhook = true });
+    }
+
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [HttpGet("hidden")]
+    public IActionResult Hidden()
+    {
+        counter.Hit("hidden");
+        return Ok(new { hidden = true });
+    }
 }

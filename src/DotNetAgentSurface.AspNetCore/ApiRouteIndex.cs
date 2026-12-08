@@ -138,17 +138,20 @@ public sealed class ApiRouteIndex
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(path);
 
-        var requestPath = ApiRoutePath.Split(path).Path;
-        return Candidates(requestPath, method).FirstOrDefault();
+        return Match(method, ApiRoutePath.Split(path).Path);
     }
+
+    internal ApiRouteMatch? Match(string method, PathString decodedPath) => Candidates(decodedPath, method).FirstOrDefault();
 
     /// <summary>Finds every route whose template matches <paramref name="path"/>, whatever its method, most specific first.</summary>
     public IReadOnlyList<ApiRouteInfo> MatchAnyMethod(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        return [.. Candidates(ApiRoutePath.Split(path).Path, null).Select(static match => match.Route)];
+        return MatchAnyMethod(ApiRoutePath.Split(path).Path);
     }
+
+    internal IReadOnlyList<ApiRouteInfo> MatchAnyMethod(PathString decodedPath) => [.. Candidates(decodedPath, null).Select(static match => match.Route)];
 
     /// <summary>
     /// Ranks the routes nearest to a path that matched nothing: routes with the same method first, then the closest first
@@ -159,7 +162,12 @@ public sealed class ApiRouteIndex
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(path);
 
-        var segments = ApiRoutePath.Segments(ApiRoutePath.Split(path).Path);
+        return Suggest(method, ApiRoutePath.Split(path).Path, count);
+    }
+
+    internal IReadOnlyList<ApiRouteInfo> Suggest(string method, PathString decodedPath, int count)
+    {
+        var segments = ApiRoutePath.Segments(decodedPath);
         if (segments.Length == 0 || count <= 0)
         {
             return [];

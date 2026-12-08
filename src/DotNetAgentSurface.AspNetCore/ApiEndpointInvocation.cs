@@ -10,8 +10,10 @@ using System.Text.RegularExpressions;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
@@ -203,6 +205,12 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
         features.Set<IServiceProvidersFeature>(new ServiceProvidersFeature { RequestServices = scope.ServiceProvider });
         features.Set<IHttpRequestLifetimeFeature>(new HttpRequestLifetimeFeature { RequestAborted = cancellationToken });
 
+        var guard = request.EndpointGuard is { } check ? new GuardedEndpointFeature(check) : null;
+        if (guard is not null)
+        {
+            features.Set<IEndpointFeature>(guard);
+        }
+
         var factory = applicationServices.GetRequiredService<IHttpContextFactory>();
         var context = factory.Create(features);
         try
@@ -213,6 +221,11 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
             }
 
             await pipeline.Value(context).ConfigureAwait(false);
+            if (guard?.Rejected is { } rejected)
+            {
+                throw new OperationUsageException($"`{request.Path.Value}` resolves to an endpoint that is not exposed ({rejected.DisplayName}).");
+            }
+
             await context.Response.CompleteAsync().ConfigureAwait(false);
             return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
         }
@@ -227,6 +240,56 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
                 factory.Dispose(context);
             }
         }
+    }
+}
+
+/// <summary>
+/// Holds the endpoint the router selects, but drops one the check rejects so the endpoint middleware has nothing to execute;
+/// the first rejected endpoint is kept so the caller can report it.
+/// </summary>
+internal sealed class GuardedEndpointFeature(Func<Endpoint, bool> isAllowed) : IEndpointFeature
+{
+    public Endpoint? Rejected { get; private set; }
+
+    public Endpoint? Endpoint
+    {
+        get;
+        set
+        {
+            if (value is not null && !isAllowed(value))
+            {
+                Rejected ??= value;
+                value = null;
+            }
+
+            field = value;
+        }
+    }
+}
+
+/// <summary>Decides whether a routed endpoint is the one an API Explorer description was built from.</summary>
+internal static class ExposedEndpoint
+{
+    public static bool Matches(Endpoint endpoint, ApiDescription description)
+    {
+        var action = description.ActionDescriptor;
+        if (endpoint.Metadata.GetMetadata<ActionDescriptor>() is { } routed && routed.Id == action.Id && !string.IsNullOrEmpty(action.Id))
+        {
+            return true;
+        }
+
+        // Minimal API descriptions carry no action id: compare the handler, the route pattern and the HTTP method instead.
+        if (endpoint is not RouteEndpoint route || description.HttpMethod is not { } method)
+        {
+            return false;
+        }
+
+        var handler = action.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
+        var pattern = (route.RoutePattern.RawText ?? string.Empty).Trim('/');
+        return handler is not null
+            && ReferenceEquals(handler, route.Metadata.GetMetadata<MethodInfo>())
+            && string.Equals(pattern, description.RelativePath?.Trim('/'), StringComparison.OrdinalIgnoreCase)
+            && route.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(method, StringComparer.OrdinalIgnoreCase) == true;
     }
 }
 
@@ -379,7 +442,11 @@ internal sealed record ApiEndpointRequest(
     QueryString QueryString,
     IReadOnlyDictionary<string, string> RouteValues,
     byte[]? Body,
-    OperationInvocationContext? Context);
+    OperationInvocationContext? Context)
+{
+    /// <summary>Gets a check every endpoint the pipeline's router selects must pass; any other endpoint is not executed and fails the request.</summary>
+    public Func<Endpoint, bool>? EndpointGuard { get; init; }
+}
 
 internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, string method, string pathTemplate, string displayName, AspNetCoreApiExplorerOptions? shaping = null)
 {

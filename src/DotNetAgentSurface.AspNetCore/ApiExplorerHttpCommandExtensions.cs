@@ -156,7 +156,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         }
 
         var (path, rawQuery) = ApiRoutePath.Split(rawPath.Trim());
-        var match = index.Match(verb, path.Value!) ?? throw NoRoute(index, verb, path.Value!);
+        var match = index.Match(verb, path) ?? throw NoRoute(index, verb, path);
 
         var query = new QueryBuilder();
         foreach (var (key, values) in QueryHelpers.ParseQuery(rawQuery))
@@ -172,7 +172,11 @@ public static partial class ApiExplorerHttpCommandExtensions
             query.Add(key, value);
         }
 
-        var request = new ApiEndpointRequest(verb, path, query.ToQueryString(), match.RouteValues, body, context);
+        var description = match.Route.Description;
+        var request = new ApiEndpointRequest(verb, path, query.ToQueryString(), match.RouteValues, body, context)
+        {
+            EndpointGuard = endpoint => ExposedEndpoint.Matches(endpoint, description),
+        };
         var response = await target.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return ApiEndpointInvocation.Shape(response, context, shaping);
     }
@@ -213,7 +217,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         IReadOnlyList<ApiRouteInfo> routes;
         if (string.IsNullOrWhiteSpace(path))
         {
-            var requestPath = ApiRoutePath.Split(target).Path.Value!;
+            var requestPath = ApiRoutePath.Split(target).Path;
             routes = index.MatchAnyMethod(requestPath);
             if (routes.Count == 0)
             {
@@ -222,7 +226,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         }
         else
         {
-            var requestPath = ApiRoutePath.Split(path).Path.Value!;
+            var requestPath = ApiRoutePath.Split(path).Path;
             var method = target.Trim().ToUpperInvariant();
             routes = index.Match(method, requestPath) is { } match ? [match.Route] : throw NoRoute(index, method, requestPath);
         }
@@ -231,9 +235,9 @@ public static partial class ApiExplorerHttpCommandExtensions
         return views.Length == 1 ? views[0] : views;
     }
 
-    private static OperationUsageException NoRoute(ApiRouteIndex index, string method, string path)
+    private static OperationUsageException NoRoute(ApiRouteIndex index, string method, PathString path)
     {
-        var shown = "/" + path.Trim('/');
+        var shown = path.Value;
         var otherMethods = index.MatchAnyMethod(path);
         if (otherMethods.Count > 0)
         {

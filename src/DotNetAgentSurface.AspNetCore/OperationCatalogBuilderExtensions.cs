@@ -162,6 +162,11 @@ public static class OperationCatalogBuilderExtensions
         var categoryNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (description, endpoint, metadata) in registrations)
         {
+            if (metadata.OfType<AgentSurfaceIgnoreAttribute>().Any())
+            {
+                continue;
+            }
+
             if (settings.Include?.Invoke(description) == false)
             {
                 continue;

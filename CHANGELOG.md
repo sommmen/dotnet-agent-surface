@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (endpoint opt-out)
+
+- `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.
+
 ### Added (response headers and binary bodies)
 
 - `--headers` is a new built-in boolean CLI flag (default off). It sets the new `OperationInvocationContext.IncludeResponseHeaders` property, and ASP.NET Core API operations then add a `Headers` object to the result. It is listed in `--help` and in the generated skill's global flags.

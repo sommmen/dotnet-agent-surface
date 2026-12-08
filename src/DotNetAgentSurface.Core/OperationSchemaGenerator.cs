@@ -92,6 +92,24 @@ public sealed class OperationSchemaGenerator
         return JsonDocument.Parse(root.ToJsonString());
     }
 
+    /// <summary>
+    /// Generates the JSON Schema of a bare <paramref name="type"/> with the same safeguards as
+    /// <see cref="GenerateInputSchema"/>: a model too deep for the serializer depth limit is pruned to a bounded depth
+    /// with <c>{}</c>, a JSON document type is described as any JSON value, cyclic models use <c>$ref</c> pointers that
+    /// resolve within the returned document, and a type that cannot be described becomes <c>{}</c>. It never throws for
+    /// a non-null type.
+    /// </summary>
+    /// <param name="type">The type to describe, such as a response or result type.</param>
+    /// <param name="description">An optional description set on the schema.</param>
+    /// <returns>The schema as a JSON document owned by the caller.</returns>
+    public JsonDocument GenerateTypeSchema(Type type, string? description = null)
+    {
+        Guard.ThrowIfNull(type);
+
+        var node = CreateSchema(type, description, hasDefaultValue: false, defaultValue: null, new AIJsonSchemaCreateOptions(), propertyName: null);
+        return JsonDocument.Parse(node.ToJsonString(), DocumentOptions);
+    }
+
     private JsonObject CreateFunctionSchema(OperationDescriptor operation, AIJsonSchemaCreateOptions inference)
     {
         try
@@ -160,7 +178,7 @@ public sealed class OperationSchemaGenerator
         return CreateSchema(parameter.ParameterType, parameter.Description, hasDefault, hasDefault ? parameter.DefaultValue : null, inference, parameter.Name);
     }
 
-    private JsonNode CreateSchema(Type type, string? description, bool hasDefaultValue, object? defaultValue, AIJsonSchemaCreateOptions inference, string propertyName)
+    private JsonNode CreateSchema(Type type, string? description, bool hasDefaultValue, object? defaultValue, AIJsonSchemaCreateOptions inference, string? propertyName)
     {
         if (OperationTypeNames.IsJsonDocumentType(type))
         {
@@ -194,7 +212,11 @@ public sealed class OperationSchemaGenerator
                 serializerOptions: options,
                 inferenceOptions: inference);
             var node = JsonNode.Parse(schema.GetRawText(), documentOptions: DocumentOptions)!;
-            RebaseReferences(node, "#/properties/" + propertyName.Replace("~", "~0").Replace("/", "~1"));
+            if (propertyName is not null)
+            {
+                RebaseReferences(node, "#/properties/" + propertyName.Replace("~", "~0").Replace("/", "~1"));
+            }
+
             return prune ? Prune(node, 0) : node;
         }
     }

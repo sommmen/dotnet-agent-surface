@@ -24,13 +24,86 @@ internal abstract class ApiEndpointTarget
 {
     public abstract Task<AspNetCoreEndpointResponse> SendAsync(ApiEndpointRequest request, CancellationToken cancellationToken);
 
-    protected static async Task<AspNetCoreEndpointResponse> ReadResponseAsync(HttpResponse response, MemoryStream body, CancellationToken cancellationToken)
+    protected static async Task<AspNetCoreEndpointResponse> ReadResponseAsync(HttpResponse response, MemoryStream body, AspNetCoreApiExplorerOptions options, CancellationToken cancellationToken)
     {
-        body.Position = 0;
-        using var reader = new StreamReader(body, Encoding.UTF8, leaveOpen: true);
-        var text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, text);
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, values) in response.Headers)
+        {
+            headers[name] = string.Join(", ", values.ToArray());
+        }
+
+        if (IsText(response.ContentType, body.Length))
+        {
+            body.Position = 0;
+            using var reader = new StreamReader(body, Encoding.UTF8, leaveOpen: true);
+            var text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, text) { Headers = headers };
+        }
+
+        var file = await WriteArtifactAsync(response, body, options, cancellationToken).ConfigureAwait(false);
+        return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, string.Empty)
+        {
+            Headers = headers,
+            BodyFile = file,
+            ContentLength = body.Length,
+        };
     }
+
+    private static readonly string[] TextMediaTypeMarkers = ["json", "xml", "javascript", "x-www-form-urlencoded", "yaml", "csv", "html"];
+
+    private static bool IsText(string? contentType, long length)
+    {
+        if (length == 0 || string.IsNullOrWhiteSpace(contentType))
+        {
+            return true;
+        }
+
+        var mediaType = contentType.Split('N')[0].Trim();
+        return mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || TextMediaTypeMarkers.Any(marker => mediaType.Contains(marker, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<string> WriteArtifactAsync(HttpResponse response, MemoryStream body, AspNetCoreApiExplorerOptions options, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetFullPath(options.ArtifactDirectory ?? Path.Combine(Path.GetTempPath(), "dotnet-agent-surface", "artifacts"));
+        Directory.CreateDirectory(directory);
+        var prefix = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid().ToString("N")[..8]}";
+        var name = ContentDispositionFileName(response) is { Length: > 0 } fileName
+            ? $"{prefix}-{fileName}"
+            : prefix + ExtensionFor(response.ContentType);
+        var path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, body.ToArray(), cancellationToken).ConfigureAwait(false);
+        return path;
+    }
+
+    private static string? ContentDispositionFileName(HttpResponse response)
+    {
+        if (!System.Net.Http.Headers.ContentDispositionHeaderValue.TryParse(response.Headers.ContentDisposition.ToString(), out var disposition))
+        {
+            return null;
+        }
+
+        var raw = (disposition.FileNameStar ?? disposition.FileName)?.Trim('"');
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var name = Path.GetFileName(raw.Replace('\\', '/'));
+        var cleaned = string.Concat(name.Select(static character => Array.IndexOf(Path.GetInvalidFileNameChars(), character) >= 0 ? '_' : character)).Trim('.', ' ');
+        return cleaned.Length == 0 ? null : cleaned;
+    }
+
+    private static string ExtensionFor(string? contentType) => contentType?.Split(';')[0].Trim().ToLowerInvariant() switch
+    {
+        "application/pdf" => ".pdf",
+        "application/zip" => ".zip",
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        "image/gif" => ".gif",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
+        _ => ".bin",
+    };
 }
 
 /// <summary>Calls a route endpoint's request delegate directly, bypassing middleware.</summary>
@@ -71,7 +144,7 @@ internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvi
         }
 
         await endpoint.RequestDelegate!(context).ConfigureAwait(false);
-        return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
+        return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed class RequestBodyDetectionFeature : IHttpRequestBodyDetectionFeature
@@ -130,7 +203,7 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
 
             await pipeline.Value(context).ConfigureAwait(false);
             await context.Response.CompleteAsync().ConfigureAwait(false);
-            return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
+            return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -486,6 +559,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
     {
         var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
+        response = response with { IncludeHeaders = context?.IncludeResponseHeaders == true };
         if (shaping is null)
         {
             return response;
@@ -521,7 +595,11 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private static string DescribeFailure(AspNetCoreEndpointResponse response, AspNetCoreApiExplorerOptions options)
     {
         var lines = new List<string> { $"HTTP {response.StatusCode} {ReasonPhrases.GetReasonPhrase(response.StatusCode)}".TrimEnd() };
-        if (!string.IsNullOrWhiteSpace(response.Body))
+        if (response.BodyFile is not null)
+        {
+            lines.Add($"The {response.ContentType} body ({response.ContentLength} bytes) was saved to {response.BodyFile}");
+        }
+        else if (!string.IsNullOrWhiteSpace(response.Body))
         {
             lines.Add(response.Body.Trim());
         }

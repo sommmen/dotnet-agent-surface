@@ -428,6 +428,140 @@ public sealed class PipelineInvocationTests
         Assert.Equal(typeof(PipelinePayload), create.Parameters.Single(parameter => parameter.Name == "body").SchemaType);
     }
 
+    [Theory]
+    [InlineData(AspNetCoreInvocationMode.Pipeline)]
+    [InlineData(AspNetCoreInvocationMode.Direct)]
+    public async Task Response_headers_are_always_on_the_response_and_reach_the_cli_result_only_with_the_headers_flag(AspNetCoreInvocationMode mode)
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = CreateResponsesCatalog(app, mode, artifactDirectory: null);
+        var operation = catalog.Operations.Single(candidate => candidate.Name == "headers");
+        var invoker = new OperationInvoker(app.Services);
+
+        var direct = await invoker.InvokeAsync(operation, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(direct.Succeeded, direct.Error);
+        var response = Assert.IsType<AspNetCoreEndpointResponse>(direct.Value);
+        Assert.Equal("5", response.Headers["X-Total-Count"]);
+        Assert.Equal("a, b", response.Headers["x-multi"]);
+        Assert.Contains("Content-Type", response.Headers.Keys);
+
+        var adapter = new OperationCommandLineAdapter(catalog, invoker, new ToonAgentOutputRenderer());
+        var without = await adapter.ExecuteAsync(["responses", "headers", "--output", "json"], TestContext.Current.CancellationToken);
+        var with = await adapter.ExecuteAsync(["responses", "headers", "--headers", "--output", "json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, without.ExitCode);
+        using var withoutJson = JsonDocument.Parse(without.Output);
+        Assert.False(withoutJson.RootElement.TryGetProperty("Headers", out _));
+        Assert.Equal(0, with.ExitCode);
+        using var withJson = JsonDocument.Parse(with.Output);
+        var headers = withJson.RootElement.GetProperty("Headers");
+        Assert.Equal("5", headers.GetProperty("X-Total-Count").GetString());
+        Assert.Equal("a, b", headers.GetProperty("X-Multi").GetString());
+        Assert.Equal(["StatusCode", "ContentType", "Headers", "Body"], withJson.RootElement.EnumerateObject().Select(property => property.Name));
+    }
+
+    [Theory]
+    [InlineData(AspNetCoreInvocationMode.Pipeline)]
+    [InlineData(AspNetCoreInvocationMode.Direct)]
+    public async Task Binary_bodies_are_written_to_the_artifact_directory_and_referenced_by_BodyFile(AspNetCoreInvocationMode mode)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-artifacts-{Guid.NewGuid():N}");
+        try
+        {
+            await using var app = CreatePipelineApplication();
+            var catalog = CreateResponsesCatalog(app, mode, directory);
+            var invoker = new OperationInvoker(app.Services);
+
+            var result = await invoker.InvokeAsync(catalog.Operations.Single(candidate => candidate.Name == "pdf"), cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.True(result.Succeeded, result.Error);
+            var response = Assert.IsType<AspNetCoreEndpointResponse>(result.Value);
+            Assert.Equal("application/pdf", response.ContentType);
+            Assert.Equal(string.Empty, response.Body);
+            Assert.Equal(4, response.ContentLength);
+            Assert.NotNull(response.BodyFile);
+            Assert.Equal(directory, Path.GetDirectoryName(response.BodyFile));
+            Assert.EndsWith("report.pdf", response.BodyFile);
+            Assert.Equal(new byte[] { 0, 1, 2, 255 }, await File.ReadAllBytesAsync(response.BodyFile, TestContext.Current.CancellationToken));
+
+            var adapter = new OperationCommandLineAdapter(catalog, invoker, new ToonAgentOutputRenderer());
+            var cli = await adapter.ExecuteAsync(["responses", "pdf", "--output", "json"], TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, cli.ExitCode);
+            using var json = JsonDocument.Parse(cli.Output);
+            Assert.Equal(["StatusCode", "ContentType", "BodyFile", "ContentLength"], json.RootElement.EnumerateObject().Select(property => property.Name));
+            Assert.Equal(4, json.RootElement.GetProperty("ContentLength").GetInt64());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Binary_bodies_without_a_file_name_get_an_extension_from_the_content_type()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-artifacts-{Guid.NewGuid():N}");
+        try
+        {
+            await using var app = CreatePipelineApplication();
+            var catalog = CreateResponsesCatalog(app, AspNetCoreInvocationMode.Pipeline, directory);
+
+            var result = await new OperationInvoker(app.Services).InvokeAsync(catalog.Operations.Single(candidate => candidate.Name == "bytes"), cancellationToken: TestContext.Current.CancellationToken);
+
+            var response = Assert.IsType<AspNetCoreEndpointResponse>(result.Value);
+            Assert.EndsWith(".bin", response.BodyFile);
+            Assert.Equal(3, new FileInfo(response.BodyFile!).Length);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Binary_error_bodies_name_the_saved_file_in_the_failure()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-artifacts-{Guid.NewGuid():N}");
+        try
+        {
+            await using var app = CreatePipelineApplication();
+            var catalog = CreateResponsesCatalog(app, AspNetCoreInvocationMode.Pipeline, directory);
+
+            var result = await new OperationInvoker(app.Services).InvokeAsync(catalog.Operations.Single(candidate => candidate.Name == "binaryerror"), cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.False(result.Succeeded);
+            Assert.Contains("HTTP 500", result.Error);
+            Assert.Contains("saved to", result.Error);
+            Assert.Contains(directory, result.Error);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    private static OperationCatalog CreateResponsesCatalog(WebApplication app, AspNetCoreInvocationMode mode, string? artifactDirectory) => new OperationCatalogBuilder()
+        .AddFromApiExplorer(app, options =>
+        {
+            options.Invocation = mode;
+            options.ArtifactDirectory = artifactDirectory;
+            options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineResponses";
+            options.Category = _ => "responses";
+            options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
+        })
+        .Build();
+
     private static OperationCatalog CreateShapedCatalog(WebApplication app) => new OperationCatalogBuilder()
         .AddFromApiExplorer(app, options =>
         {
@@ -610,6 +744,33 @@ public sealed class PipelineItemsController(IHttpContextAccessor accessor) : Con
 
     [HttpDelete("{id:guid}")]
     public IActionResult Delete(Guid id) => NoContent();
+}
+
+[ApiController]
+[Route("pipeline/responses")]
+public sealed class PipelineResponsesController : ControllerBase
+{
+    [HttpGet("headers")]
+    public IActionResult Headers()
+    {
+        Response.Headers["X-Total-Count"] = "5";
+        Response.Headers.Append("X-Multi", "a");
+        Response.Headers.Append("X-Multi", "b");
+        return Ok(new { ok = true });
+    }
+
+    [HttpGet("pdf")]
+    public IActionResult Pdf() => File(new byte[] { 0, 1, 2, 255 }, "application/pdf", "report.pdf");
+
+    [HttpGet("bytes")]
+    public IActionResult Bytes() => File(new byte[] { 1, 2, 3 }, "application/octet-stream");
+
+    [HttpGet("binary-error")]
+    public IActionResult BinaryError()
+    {
+        Response.StatusCode = StatusCodes.Status500InternalServerError;
+        return File(new byte[] { 9, 8 }, "application/octet-stream");
+    }
 }
 
 public sealed record PipelinePayload(string Value);

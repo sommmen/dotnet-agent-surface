@@ -27,7 +27,7 @@ namespace DotNetAgentSurface.CommandLine;
 /// not string-like; <c>string</c>, <c>char</c>, <c>Guid</c> and enum parameters receive the text verbatim.
 /// </para>
 /// <para>
-/// <b>Global flags</b> (<c>--output</c>/<c>--format</c>, <c>--fields</c>, <c>--full</c>, <c>--confirm</c>,
+/// <b>Global flags</b> (<c>--output</c>/<c>--format</c>, <c>--fields</c>, <c>--full</c>, <c>--headers</c>, <c>--confirm</c>,
 /// <c>--yes</c>, and host-declared <see cref="CommandLineGlobalOption"/>s) are recognized before the operation
 /// name, and after it only when the operation does not declare a parameter with that name.
 /// </para>
@@ -208,6 +208,7 @@ public sealed class OperationCommandLineAdapter
 
         lines.Add("  --fields <name,...>");
         lines.Add("  --full");
+        lines.Add("  --headers");
         lines.Add("  --confirm");
         lines.Add("  --yes");
         lines.AddRange((globalOptions ?? []).Select(static option =>
@@ -388,7 +389,7 @@ public sealed class OperationCommandLineAdapter
             inputs,
             cancellationToken,
             confirmation,
-            WithSurface(invocationContext ?? _invocationContext, state.OutputFormat)).ConfigureAwait(false);
+            WithSurface(invocationContext ?? _invocationContext, state.OutputFormat, state.Headers)).ConfigureAwait(false);
 
         if (!invocation.Succeeded)
         {
@@ -431,10 +432,10 @@ public sealed class OperationCommandLineAdapter
         return CommandLineExecutionResult.Success(renderer.Render(projection));
     }
 
-    private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat) =>
+    private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat, bool includeResponseHeaders) =>
         context is null
-            ? new OperationInvocationContext { Surface = AgentSurface.Cli, OutputFormat = outputFormat }
-            : context with { Surface = AgentSurface.Cli, OutputFormat = outputFormat ?? context.OutputFormat };
+            ? new OperationInvocationContext { Surface = AgentSurface.Cli, OutputFormat = outputFormat, IncludeResponseHeaders = includeResponseHeaders }
+            : context with { Surface = AgentSurface.Cli, OutputFormat = outputFormat ?? context.OutputFormat, IncludeResponseHeaders = includeResponseHeaders || context.IncludeResponseHeaders };
 
     private static string? UnsupportedTextProjection(GlobalState state)
     {
@@ -509,7 +510,7 @@ public sealed class OperationCommandLineAdapter
 
     private static bool IsValueTakingBuiltin(string key) => key is "output" or "format" or "fields";
 
-    private static bool IsBooleanBuiltin(string key) => key is "full" or "confirm" or "yes";
+    private static bool IsBooleanBuiltin(string key) => key is "full" or "headers" or "confirm" or "yes";
 
     /// <summary>Applies a global flag; <paramref name="index"/> is advanced past a consumed value. Returns false when the flag is not global.</summary>
     private bool TryApplyGlobal(string name, string? inlineValue, string[] args, ref int index, GlobalState state)
@@ -570,6 +571,9 @@ public sealed class OperationCommandLineAdapter
             {
                 case "full":
                     state.Full = ClaimSwitch(display, state.Full, enabled);
+                    break;
+                case "headers":
+                    state.Headers = ClaimSwitch(display, state.Headers, enabled);
                     break;
                 case "confirm":
                     state.Confirm = ClaimSwitch(display, state.Confirm, enabled);
@@ -767,7 +771,7 @@ public sealed class OperationCommandLineAdapter
     }
 
     private IEnumerable<string> GlobalFlagNames() =>
-        new[] { "--output", "--format", "--fields", "--full", "--confirm", "--yes", "--help", "-h" }
+        new[] { "--output", "--format", "--fields", "--full", "--headers", "--confirm", "--yes", "--help", "-h" }
             .Concat(_options.GlobalOptions.Select(static option => "--" + option.FlagName));
 
     private sealed class GlobalState
@@ -779,6 +783,9 @@ public sealed class OperationCommandLineAdapter
         public IReadOnlyList<string>? Fields { get; set; }
 
         public bool Full { get; set; }
+
+        public bool Headers { get; set; }
+
         public bool Confirm { get; set; }
 
         public bool Yes { get; set; }
@@ -1016,6 +1023,7 @@ public sealed class OperationCommandLineAdapter
             "  --output <toon|json> (alias: --format)",
             "  --fields <name,...>",
             "  --full",
+            "  --headers",
             "  --confirm",
             "  --yes (requires --confirm for dangerous operations)",
             "  --help, -h",

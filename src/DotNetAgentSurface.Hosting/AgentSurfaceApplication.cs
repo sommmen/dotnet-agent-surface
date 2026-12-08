@@ -730,6 +730,7 @@ public sealed class AgentSurfaceApplication
             new("--output <toon|json>", "Output format for object results (alias `--format`). String results are written verbatim; a host may use the format to render them."),
             new("--fields <name,...>", "Select fields of list results; use items.id to address a nested list by its path (exit 2 for operations that return text)."),
             new("--full", "Keep every list column at every depth and do not truncate long values in object results (exit 2 for operations that return text)."),
+            new("--headers", "Include HTTP response headers in results of operations that wrap an HTTP call, such as ASP.NET Core API operations."),
             new("--confirm", "Confirm an operation that requires confirmation."),
             new("--yes", "With `--confirm`, also confirm a dangerous operation."),
         };

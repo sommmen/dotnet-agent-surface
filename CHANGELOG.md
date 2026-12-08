@@ -31,6 +31,12 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (response headers and binary bodies)
+
+- `--headers` is a new built-in boolean CLI flag (default off). It sets the new `OperationInvocationContext.IncludeResponseHeaders` property, and ASP.NET Core API operations then add a `Headers` object to the result. It is listed in `--help` and in the generated skill's global flags.
+- `AspNetCoreEndpointResponse` gains `Headers` (`IReadOnlyDictionary<string, string>`, always populated, case-insensitive, multi-values joined with `, `), `IncludeHeaders`, `BodyFile` and `ContentLength`. The `(StatusCode, ContentType, Body)` constructor is unchanged, and JSON results serialize as before unless `--headers` is passed.
+- `AspNetCoreApiExplorerOptions.ArtifactDirectory` (default `%TEMP%/dotnet-agent-surface/artifacts`). A response body that is not text or JSON is no longer decoded as a garbled UTF-8 string: it is written to that directory and the result carries `BodyFile`, `ContentType` and `ContentLength` instead of `Body`.
+
 ### Changed (nested output projection)
 
 - `--full` now keeps every column of every list item at every depth, not just untruncated strings. `--fields` addresses nested lists: `items.id,items.name` matches a list by the suffix of its property path (`Body.items`), several lists can be addressed at once, and plain names apply to the primary list (the top-level list, otherwise the shallowest list of objects). Object results without any list select top-level properties. Unknown fields and unknown collection paths still exit 2. Previously an ASP.NET Core result such as `{ StatusCode, Body: { items, totalCount } }` was always trimmed to 4 columns per item with no way to widen it.

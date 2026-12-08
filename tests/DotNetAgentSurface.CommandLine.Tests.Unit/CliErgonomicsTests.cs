@@ -310,6 +310,32 @@ public sealed class CliErgonomicsTests : IDisposable
         Assert.Contains("--format", help.Output);
     }
 
+    [Theory]
+    [InlineData(new[] { "headers-flag", "--output", "json" }, "false")]
+    [InlineData(new[] { "headers-flag", "--headers", "--output", "json" }, "true")]
+    [InlineData(new[] { "--headers", "headers-flag", "--output", "json" }, "true")]
+    [InlineData(new[] { "headers-flag", "--headers=false", "--output", "json" }, "false")]
+    public async Task Headers_flag_sets_IncludeResponseHeaders_on_the_invocation_context(string[] args, string expected)
+    {
+        var result = await CreateAdapter(new Operations()).ExecuteAsync(args, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(expected, result.Output.Trim());
+    }
+
+    [Fact]
+    public async Task Headers_flag_given_twice_is_a_usage_error_and_is_listed_in_help()
+    {
+        var adapter = CreateAdapter(new Operations());
+
+        var twice = await adapter.ExecuteAsync(["headers-flag", "--headers", "--headers"], TestContext.Current.CancellationToken);
+        var help = await adapter.ExecuteAsync(["headers-flag", "--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, twice.ExitCode);
+        Assert.Contains("--headers", twice.Error);
+        Assert.Contains("--headers", help.Output);
+    }
+
     private static OperationCommandLineAdapter CreateAdapter(
         Operations operations,
         IAgentOutputRenderer? renderer = null,
@@ -334,6 +360,9 @@ public sealed class CliErgonomicsTests : IDisposable
     private sealed class Operations
     {
         public string Text { get; init; } = string.Empty;
+
+        [AgentOperation("headers-flag", "Reports whether response headers were requested")]
+        public bool HeadersFlag(OperationInvocationContext context) => context.IncludeResponseHeaders;
 
         [AgentOperation("text", "Returns text")]
         public string GetText() => Text;

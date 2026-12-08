@@ -61,8 +61,11 @@ usage errors stay single-line. `OperationCommandLineOptions.ResultRenderer` rece
 the raw object result. Exit codes: 0 success, 1 operation failure, 2 usage error,
 130 cancellation.
 
-Adapter flags (`--output`, alias `--format`, `--fields`, `--full`, `--confirm`,
+Adapter flags (`--output`, alias `--format`, `--fields`, `--full`, `--headers`, `--confirm`,
 `--yes`) and host-declared global options are global before the operation name.
+`--headers` is a boolean switch like `--full`, but it only sets `OperationInvocationContext.IncludeResponseHeaders`
+for operations that wrap an HTTP exchange; it is not an explicit output format, so a host `ResultRenderer`
+still applies, and text results ignore it.
 After the operation name they are global only when the operation does not declare a
 parameter with the same name, so an operation can own `--output`.
 
@@ -164,7 +167,7 @@ public sealed class TargetInitializer(TargetRegistry registry) : IAgentSessionIn
 - **Commands:** `cli session show` prints the id, the file path and the stored values;
   `cli session clear` deletes the file. `cli session` and `cli skill` without a subcommand exit 2
   with the usage text on stderr (`--help` still exits 0). An operation named `session` takes precedence. Global
-  flags (`--session`, `--output`/`--format`, `--fields`, `--full`, `--confirm`, `--yes` and every
+  flags (`--session`, `--output`/`--format`, `--fields`, `--full`, `--headers`, `--confirm`, `--yes` and every
   `AddGlobalOption`) are accepted before or after `session show|clear` and
   `skill generate|check` (`OperationCommandLineAdapter.RemoveGlobalFlags`); `skill` keeps its own
   `--output` as an alias of `--out-dir`. An unknown trailing flag still exits 2 with the usage

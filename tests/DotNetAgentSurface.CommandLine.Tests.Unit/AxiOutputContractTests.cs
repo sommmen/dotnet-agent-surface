@@ -295,6 +295,79 @@ public sealed class AxiOutputContractTests
         Assert.Equal(2, result.ExitCode);
         Assert.Contains("Nope", result.Error);
     }
+    [Fact]
+    public async Task Repeated_fields_flag_appends_fields()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["list", "--output", "json", "--fields", "name", "--fields", "description"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name", "description"], FirstItemKeys(result.Output));
+    }
+
+    [Fact]
+    public async Task Fields_accept_space_separated_values_after_the_operation()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["list", "--output", "json", "--fields", "name", "description"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name", "description"], FirstItemKeys(result.Output));
+    }
+
+    [Fact]
+    public async Task Fields_accept_a_single_space_joined_token()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["list", "--output", "json", "--fields", "name description"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name", "description"], FirstItemKeys(result.Output));
+    }
+
+    [Fact]
+    public async Task Space_separated_fields_mix_with_comma_lists_and_later_flags()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["list", "--output", "json", "--fields", "name,id", "description", "--full"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name", "id", "description"], FirstItemKeys(result.Output));
+    }
+
+    [Fact]
+    public async Task Space_separated_fields_are_consumed_once_the_positional_is_filled()
+    {
+        var result = await CreatePositionalAdapter().ExecuteAsync(["find", "order/1", "--output", "json", "--fields", "id", "code"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["id", "code"], FirstItemKeys(result.Output));
+    }
+
+    [Fact]
+    public async Task Fields_leave_a_following_token_to_an_unfilled_positional()
+    {
+        var result = await CreatePositionalAdapter().ExecuteAsync(["find", "--output", "json", "--fields", "id", "order/1"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["id"], FirstItemKeys(result.Output));
+        Assert.Equal("order/1", JsonNode.Parse(result.Output)!["items"]![0]!["id"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Fields_before_the_operation_name_do_not_consume_the_command()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["--fields", "name", "list", "--output", "json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name"], FirstItemKeys(result.Output));
+    }
+    private static string[] FirstItemKeys(string json) =>
+        JsonNode.Parse(json)!["items"]![0]!.AsObject().Select(static property => property.Key).ToArray();
+
+    private static OperationCommandLineAdapter CreatePositionalAdapter()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("find", "Finds items", (string path) => new[] { new { id = path, code = "A", name = "n", extra = true } }, registration => registration.PositionalParameters.Add("path"))
+            .Build();
+        return new OperationCommandLineAdapter(catalog, new OperationInvoker(new SingleServiceProvider(new object())), new ToonAgentOutputRenderer());
+    }
     private static async Task<JsonArray> RunNestedItems(string[] args)
     {
         var result = await CreateAdapter().ExecuteAsync(args, TestContext.Current.CancellationToken);

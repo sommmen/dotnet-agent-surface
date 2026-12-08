@@ -338,6 +338,7 @@ public static class AgentOutputProjector
 
         private static JsonArray? FindPrimaryCollection(JsonNode root)
         {
+            JsonArray? firstEmpty = null;
             var queue = new Queue<JsonNode>();
             queue.Enqueue(root);
             while (queue.Count > 0)
@@ -354,14 +355,18 @@ public static class AgentOutputProjector
                         return array;
                     }
 
-                    if (property.Value is JsonObject child)
+                    if (property.Value is JsonArray { Count: 0 } emptyArray)
+                    {
+                        firstEmpty ??= emptyArray;
+                    }
+                    else if (property.Value is JsonObject child)
                     {
                         queue.Enqueue(child);
                     }
                 }
             }
 
-            return null;
+            return firstEmpty;
         }
     }
     private static bool IsScalar(JsonNode? value) => value is null or JsonValue;

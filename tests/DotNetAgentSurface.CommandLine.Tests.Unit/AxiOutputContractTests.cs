@@ -183,6 +183,17 @@ public sealed class AxiOutputContractTests
         Assert.Contains("Unknown output field(s): missing", result.Error);
     }
 
+    [Fact]
+    public async Task Plain_fields_tolerate_an_empty_primary_list()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["empty-page", "--output", "json", "--fields", "id,name"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Empty(output["items"]!.AsArray());
+        Assert.Equal(0, output["totalCount"]!.GetValue<int>());
+    }
+
     private static async Task<JsonArray> RunNestedItems(string[] args)
     {
         var result = await CreateAdapter().ExecuteAsync(args, TestContext.Current.CancellationToken);
@@ -237,6 +248,9 @@ public sealed class AxiOutputContractTests
 
         [AgentOperation("person", "Returns an object without lists")]
         public object Person() => new { name = "ann", age = 30 };
+
+        [AgentOperation("empty-page", "Returns a page with no items")]
+        public object EmptyPage() => new { items = Array.Empty<object>(), totalCount = 0 };
 
         [AgentOperation("empty", "Returns no objects")]
         public object[] Empty() => [];

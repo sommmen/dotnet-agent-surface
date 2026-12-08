@@ -53,6 +53,12 @@ versioning and removals go through a deprecation cycle.
 
 - Generated API Explorer operations have an extra ambient `invocationContext` method parameter. It is hidden from inputs, help and schemas. Code that enumerates `OperationDescriptor.Parameters` sees it as an ambient parameter (`IsAmbient` is `true`), like the cancellation token.
 
+### Fixed (ASP.NET Core pipeline mode and CLI usage errors)
+
+- Pipeline mode owns the request service scope and disposes it (including `IAsyncDisposable` scoped services) after each call, runs `Response.OnStarting` callbacks before the first body write and `Response.OnCompleted` callbacks after the response.
+- Route values are put into the request path decoded, as a server does, so values with spaces or non-ASCII characters reach the action unchanged instead of double-encoded. A `/` in a non-catch-all value is sent as `%2F`.
+- CLI usage errors no longer echo option values, which can carry secrets: an unknown `--flag=value` reports only `--flag`, and invalid boolean, enum or `--output` values and unexpected positional arguments are reported without the value.
+
 ### Fixed (skill line endings)
 
 - Skill `generate` now writes LF line endings on every OS. Before, it used the platform newline, which was CRLF on Windows. Skill `check` now ignores CRLF versus LF, both in the generated files and in the authored-region merge. A skill checked out with `eol=lf` or `core.autocrlf` no longer reports stale, so builds with `AgentSurfaceSkillCheck=true` stop failing.

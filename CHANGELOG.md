@@ -42,7 +42,7 @@ versioning and removals go through a deprecation cycle.
 
 ### Breaking changes (ASP.NET Core delegate parameters)
 
-- Generated API Explorer operations have an extra ambient `invocationContext` method parameter. It is hidden from inputs, help and schemas. Only code that inspects `OperationDescriptor.MethodParameters` or calls `Method` directly sees it.
+- Generated API Explorer operations have an extra ambient `invocationContext` method parameter. It is hidden from inputs, help and schemas. Code that enumerates `OperationDescriptor.Parameters` sees it as an ambient parameter (`IsAmbient` is `true`), like the cancellation token.
 
 ### Fixed (skill line endings)
 

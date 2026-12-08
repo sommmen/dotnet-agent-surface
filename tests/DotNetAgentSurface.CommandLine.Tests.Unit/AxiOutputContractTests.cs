@@ -235,6 +235,66 @@ public sealed class AxiOutputContractTests
         Assert.Null(JsonNode.Parse(full.Output)!["columns"]);
         Assert.Null(JsonNode.Parse(narrow.Output)!["columns"]);
     }
+    [Fact]
+    public async Task Plain_fields_select_properties_of_the_main_object()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--output", "json", "--fields", "id,code"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(200, output["StatusCode"]!.GetValue<int>());
+        Assert.Equal("application/json", output["ContentType"]!.GetValue<string>());
+        Assert.Equal(["id", "code"], output["Body"]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Unknown_plain_field_lists_the_main_object_fields()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--fields", "nope"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("Unknown output field(s): nope. Available fields: code, id, name, vatRate.", result.Error);
+    }
+
+    [Fact]
+    public async Task Dotted_fields_select_properties_of_an_object()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--output", "json", "--fields", "Body.code,Body.id"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(200, output["StatusCode"]!.GetValue<int>());
+        Assert.Equal(["code", "id"], output["Body"]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Plain_field_naming_a_root_property_falls_back_to_the_root()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--output", "json", "--fields", "StatusCode"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["StatusCode"], JsonNode.Parse(result.Output)!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Main_object_and_root_fields_can_be_combined()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--output", "json", "--fields", "id,StatusCode"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(["StatusCode", "Body"], output.Select(static property => property.Key));
+        Assert.Equal(["id"], output["Body"]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Unknown_dotted_object_path_returns_usage_error()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["endpoint", "--fields", "Nope.id"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("Nope", result.Error);
+    }
     private static async Task<JsonArray> RunNestedItems(string[] args)
     {
         var result = await CreateAdapter().ExecuteAsync(args, TestContext.Current.CancellationToken);
@@ -277,6 +337,13 @@ public sealed class AxiOutputContractTests
             new Dictionary<string, object?> { ["a"] = 1 },
             new Dictionary<string, object?> { ["a"] = 2, ["name"] = "n" },
         ];
+        [AgentOperation("endpoint", "Returns an endpoint-style single object")]
+        public object Endpoint() => new
+        {
+            StatusCode = 200,
+            ContentType = "application/json",
+            Body = new { id = 1, code = "NL", name = "Netherlands", vatRate = 21 },
+        };
         [AgentOperation("numbers", "Lists numbers")]
         public int[] Numbers() => [1, 2];
 

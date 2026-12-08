@@ -13,6 +13,7 @@ public static class AgentOutputProjector
     private const string RootArrayPath = "items";
 
     private static readonly string[] PrimaryFieldNames = ["id", "key", "code", "name", "title", "number", "status", "state", "type", "email"];
+    private static readonly string[] MainObjectNames = ["Body", "Json", "data", "result"];
     private static readonly string[] DescriptiveSuffixes = ["Name", "Number", "Code", "Status", "Title"];
     private static readonly string[] ReferenceSuffixes = ["Id", "Url", "Uri"];
 
@@ -23,7 +24,9 @@ public static class AgentOutputProjector
     /// otherwise the shallowest list of objects in the result. A dotted name (<c>items.id</c>) selects a column of the list
     /// whose property path equals, or ends with, the part before the last dot (case-insensitive; <c>items</c> matches
     /// <c>Body.items</c>). Several lists can be addressed in one request. When the result is an object without any list of
-    /// objects, plain names select its top-level properties. Selected lists keep only the requested fields, in the requested
+    /// objects, plain names select properties of its main object (a <c>Body</c>, <c>Json</c>, <c>data</c> or <c>result</c>
+    /// property holding an object) or, when there is none or the name is only a root property, of the result itself; a dotted
+    /// name such as <c>Body.id</c> selects properties of the object at that path. Selected lists keep only the requested fields, in the requested
     /// order; everything else is rendered as without <c>--fields</c>.
     /// </param>
     /// <param name="includeFullValues">
@@ -98,8 +101,8 @@ public static class AgentOutputProjector
         if (node is JsonObject objectNode)
         {
             var projected = new JsonObject();
-            var keys = ReferenceEquals(objectNode, context.RootObject) && context.RootFields is not null
-                ? context.RootFields
+            var keys = context.ObjectSelections.TryGetValue(objectNode, out var selectedKeys)
+                ? selectedKeys
                 : objectNode.Select(static property => property.Key);
             foreach (var key in keys)
             {
@@ -239,9 +242,7 @@ public static class AgentOutputProjector
 
         public HashSet<string> AddressedPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public JsonObject? RootObject { get; private init; }
-
-        public IReadOnlyList<string>? RootFields { get; private set; }
+        public Dictionary<JsonObject, string[]> ObjectSelections { get; } = new();
 
         public bool WasTruncated { get; set; }
 
@@ -253,7 +254,6 @@ public static class AgentOutputProjector
             {
                 IncludeFullValues = includeFullValues,
                 StringLengthLimit = stringLengthLimit,
-                RootObject = root as JsonObject,
             };
 
             if (requestedFields is { Count: > 0 } && root is JsonArray or JsonObject)
@@ -286,7 +286,6 @@ public static class AgentOutputProjector
                 {
                     group = (prefix, []);
                     dotted.Add(group);
-                    dotted.Add(group);
                 }
 
                 group.Names.Add(field[(separator + 1)..]);
@@ -301,7 +300,7 @@ public static class AgentOutputProjector
                 }
                 else
                 {
-                    SelectRootProperties((JsonObject)root, plain);
+                    SelectObjectProperties((JsonObject)root, plain);
                 }
             }
 
@@ -313,14 +312,36 @@ public static class AgentOutputProjector
                     .ToArray();
                 if (matches.Length == 0)
                 {
+                    var objects = new List<(string Path, JsonObject Object)>();
+                    CollectObjects(root, string.Empty, objects);
+                    var objectMatches = objects
+                        .Where(candidate => candidate.Path.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                            candidate.Path.EndsWith($".{prefix}", StringComparison.OrdinalIgnoreCase))
+                        .ToArray();
+                    if (objectMatches.Length > 0)
+                    {
+                        foreach (var match in objectMatches)
+                        {
+                            SelectProperties(match.Object, names);
+                        }
+
+                        continue;
+                    }
+
                     var available = collections
                         .Where(static collection => collection.Array.Count == 0 || collection.Array.Any(static item => item is JsonObject))
                         .Select(static collection => collection.Path)
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToArray();
-                    throw new CommandLineUsageException(available.Length == 0
+                    var message = available.Length == 0
                         ? $"Unknown output collection path: {prefix}. The result has no lists of objects."
-                        : $"Unknown output collection path: {prefix}. Available collection paths: {string.Join(", ", available)}.");
+                        : $"Unknown output collection path: {prefix}. Available collection paths: {string.Join(", ", available)}.";
+                    if (objects.Count > 0)
+                    {
+                        message += $" Available object paths: {string.Join(", ", objects.Select(static candidate => candidate.Path))}.";
+                    }
+
+                    throw new CommandLineUsageException(message);
                 }
 
                 Select(matches.Select(static match => match.Array).ToArray(), names, collections);
@@ -366,18 +387,96 @@ public static class AgentOutputProjector
             }
         }
 
-        private void SelectRootProperties(JsonObject root, IReadOnlyCollection<string> names)
+        private void SelectObjectProperties(JsonObject root, IReadOnlyCollection<string> names)
         {
-            var available = root.ToDictionary(static property => property.Key, static property => property.Key, StringComparer.OrdinalIgnoreCase);
+            var main = FindMainObject(root);
+            if (main is null)
+            {
+                SelectProperties(root, names);
+                return;
+            }
+
+            var mainNames = new List<string>();
+            var rootNames = new List<string>();
+            var unknown = new List<string>();
+            foreach (var name in names)
+            {
+                if (main.Value.Object.Any(property => property.Key.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    mainNames.Add(name);
+                }
+                else if (root.Any(property => property.Key.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    rootNames.Add(name);
+                }
+                else
+                {
+                    unknown.Add(name);
+                }
+            }
+
+            if (unknown.Count > 0)
+            {
+                throw UnknownFields(unknown, main.Value.Object.Select(static property => property.Key));
+            }
+
+            if (mainNames.Count > 0)
+            {
+                SelectProperties(main.Value.Object, mainNames);
+            }
+
+            if (rootNames.Count > 0)
+            {
+                SelectProperties(root, mainNames.Count > 0 ? [.. rootNames, main.Value.Key] : rootNames);
+            }
+        }
+
+        private void SelectProperties(JsonObject target, IReadOnlyCollection<string> names)
+        {
+            var available = target.ToDictionary(static property => property.Key, static property => property.Key, StringComparer.OrdinalIgnoreCase);
             var unknown = names.Where(name => !available.ContainsKey(name)).ToArray();
             if (unknown.Length > 0)
             {
                 throw UnknownFields(unknown, available.Values);
             }
 
-            RootFields = names.Select(name => available[name]).Distinct().ToArray();
+            var merged = (ObjectSelections.TryGetValue(target, out var existing) ? existing : [])
+                .Concat(names.Select(name => available[name]))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            ObjectSelections[target] = merged;
         }
 
+        private static (string Key, JsonObject Object)? FindMainObject(JsonObject root)
+        {
+            foreach (var property in root)
+            {
+                if (property.Value is JsonObject candidate && MainObjectNames.Contains(property.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    return (property.Key, candidate);
+                }
+            }
+
+            return null;
+        }
+
+        private static void CollectObjects(JsonNode? node, string path, List<(string Path, JsonObject Object)> objects)
+        {
+            if (node is not JsonObject objectNode)
+            {
+                return;
+            }
+
+            if (path.Length > 0)
+            {
+                objects.Add((path, objectNode));
+            }
+
+            foreach (var property in objectNode)
+            {
+                CollectObjects(property.Value, Combine(path, property.Key), objects);
+            }
+        }
         private static void CollectArrays(JsonNode? node, string path, List<(string Path, JsonArray Array)> collections)
         {
             if (node is JsonArray array)

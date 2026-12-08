@@ -49,20 +49,31 @@ internal abstract class ApiEndpointTarget
         };
     }
 
-    private static readonly string[] TextMediaTypeMarkers = ["json", "xml", "javascript", "x-www-form-urlencoded", "yaml", "csv", "html"];
+    private static readonly HashSet<string> TextSubtypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "json", "xml", "javascript", "x-www-form-urlencoded", "yaml", "x-yaml", "csv", "html", "problem+json",
+    };
 
-    private static bool IsText(string? contentType, long length)
+    private static readonly string[] TextSubtypeSuffixes = ["+json", "+xml", "+yaml"];
+
+    internal static bool IsText(string? contentType, long length)
     {
         if (length == 0 || string.IsNullOrWhiteSpace(contentType))
         {
             return true;
         }
 
-        var mediaType = contentType.Split('N')[0].Trim();
-        return mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
-            || TextMediaTypeMarkers.Any(marker => mediaType.Contains(marker, StringComparison.OrdinalIgnoreCase));
-    }
+        var mediaType = contentType.Split(';')[0].Trim();
+        if (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
+        var slash = mediaType.IndexOf('/');
+        var subtype = slash < 0 ? mediaType : mediaType[(slash + 1)..];
+        return TextSubtypes.Contains(subtype)
+            || TextSubtypeSuffixes.Any(suffix => subtype.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+    }
     private static async Task<string> WriteArtifactAsync(HttpResponse response, MemoryStream body, AspNetCoreApiExplorerOptions options, CancellationToken cancellationToken)
     {
         var directory = Path.GetFullPath(options.ArtifactDirectory ?? Path.Combine(Path.GetTempPath(), "dotnet-agent-surface", "artifacts"));

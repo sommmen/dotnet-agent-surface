@@ -526,6 +526,63 @@ public sealed class PipelineInvocationTests
         }
     }
 
+    [Theory]
+    [InlineData("xlsx", ".xlsx", new byte[] { 0x50, 0x4B, 0x03, 0x04, 0xFF, 0xFE })]
+    [InlineData("namedoctet", ".bin", new byte[] { 0xC3, 0x28, 0xFF })]
+    public async Task Binary_media_types_that_merely_contain_a_text_marker_are_saved_as_files(string operation, string extension, byte[] expected)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-artifacts-{Guid.NewGuid():N}");
+        try
+        {
+            await using var app = CreatePipelineApplication();
+            var catalog = CreateResponsesCatalog(app, AspNetCoreInvocationMode.Pipeline, directory);
+
+            var result = await new OperationInvoker(app.Services).InvokeAsync(catalog.Operations.Single(candidate => candidate.Name == operation), cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.True(result.Succeeded, result.Error);
+            var response = Assert.IsType<AspNetCoreEndpointResponse>(result.Value);
+            Assert.Equal(string.Empty, response.Body);
+            Assert.NotNull(response.BodyFile);
+            Assert.EndsWith(extension, response.BodyFile);
+            Assert.Equal(expected, await File.ReadAllBytesAsync(response.BodyFile, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null, 5, true)]
+    [InlineData("", 5, true)]
+    [InlineData("application/octet-stream", 0, true)]
+    [InlineData("text/plain; charset=utf-8", 5, true)]
+    [InlineData("application/json", 5, true)]
+    [InlineData("application/json; charset=utf-8", 5, true)]
+    [InlineData("application/problem+json", 5, true)]
+    [InlineData("application/vnd.api+json", 5, true)]
+    [InlineData("application/atom+xml", 5, true)]
+    [InlineData("application/xml", 5, true)]
+    [InlineData("application/javascript", 5, true)]
+    [InlineData("application/x-www-form-urlencoded", 5, true)]
+    [InlineData("application/yaml", 5, true)]
+    [InlineData("application/x-yaml", 5, true)]
+    [InlineData("application/vnd.foo+yaml", 5, true)]
+    [InlineData("application/csv", 5, true)]
+    [InlineData("application/html", 5, true)]
+    [InlineData("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 5, false)]
+    [InlineData("application/vnd.openxmlformats-officedocument.wordprocessingml.document", 5, false)]
+    [InlineData("application/octet-stream; name=\"x.json\"", 5, false)]
+    [InlineData("application/pdf", 5, false)]
+    [InlineData("image/svg+png", 5, false)]
+    public void Only_text_like_media_types_are_read_as_text(string? contentType, long length, bool expected)
+    {
+        Assert.Equal(expected, ApiEndpointTarget.IsText(contentType, length));
+    }
+
     [Fact]
     public async Task Binary_error_bodies_name_the_saved_file_in_the_failure()
     {
@@ -764,6 +821,12 @@ public sealed class PipelineResponsesController : ControllerBase
 
     [HttpGet("bytes")]
     public IActionResult Bytes() => File(new byte[] { 1, 2, 3 }, "application/octet-stream");
+
+    [HttpGet("xlsx")]
+    public IActionResult Xlsx() => File(new byte[] { 0x50, 0x4B, 0x03, 0x04, 0xFF, 0xFE }, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+    [HttpGet("named-octet")]
+    public IActionResult NamedOctet() => File(new byte[] { 0xC3, 0x28, 0xFF }, "application/octet-stream; name=\"x.json\"");
 
     [HttpGet("binary-error")]
     public IActionResult BinaryError()

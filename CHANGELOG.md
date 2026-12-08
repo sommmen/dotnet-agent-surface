@@ -38,6 +38,9 @@ versioning and removals go through a deprecation cycle.
 
 ### Added (ASP.NET Core pipeline mode and catalog shaping)
 
+- An action whose route parameter is also bound from the query string (for example `{storeId}` plus a `[FromQuery]` model with `StoreId`) gets one input; its value is sent to both the route and the query.
+- An action that cannot become an operation (two inputs with the same name, more than one body) is skipped instead of failing the whole catalog. `AspNetCoreApiExplorerOptions.OnSkipped` (`Action<ApiDescription, string>`) reports it; by default it is skipped silently.
+
 - `OperationCatalogBuilder.AddFromApiExplorer(IHost app, Action<AspNetCoreApiExplorerOptions>? configure)` registers API Explorer descriptions of a configured, unstarted application. `AspNetCoreInvocationMode.Pipeline` sends each request through the app's full middleware pipeline (built once, lazily, without starting the host). Paths come from the API description, so constrained routes and legacy `UseMvc` controllers work. See [docs/aspnetcore.md](docs/aspnetcore.md#pipeline-mode-and-catalog-shaping).
 - `AspNetCoreApiExplorerOptions`: `ConfigureRequest`, `UseEndpointAuthorizationPolicy`, `Include`, `Category`, `Name`, `SafetyLevel` (HTTP-verb default), `FailOnErrorStatus` and `DescribeFailure`. With options, parameters are typed and required from API Explorer, complex query values are sent as one JSON value, and a non-2xx status fails the call.
 - `AddAgentSurfaceFromApiExplorer(Action<AspNetCoreApiExplorerOptions>, Action<OperationCatalogBuilder, IServiceProvider>?)`; `RunAgentSurfaceCliAsync` applies the options.

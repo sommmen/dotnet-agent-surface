@@ -163,12 +163,12 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                 "Ensure the application runs in an environment that supports System.Reflection.Emit.");
         }
 
-        var inputs = parameters
+        var inputs = MergeRouteAndQueryInputs(parameters
             .Where(static parameter => !string.IsNullOrWhiteSpace(parameter.Name))
             .Select(parameter => InvocationInput.Create(parameter, typed))
             .Where(static input => input is not null)
             .Cast<InvocationInput>()
-            .ToArray();
+            .ToArray());
 
         if (inputs.Count(static input => input.Source == InvocationInputSource.Body) > 1)
         {
@@ -265,6 +265,26 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
     }
 
+    // A route value bound again from the query string (for example a [FromQuery] model with a StoreId next to a {storeId}
+    // route) is one input: its value is sent to both places.
+    private static InvocationInput[] MergeRouteAndQueryInputs(InvocationInput[] inputs)
+    {
+        var routeKeys = inputs
+            .Where(static input => input.Source == InvocationInputSource.Path)
+            .Select(static input => input.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mirroredKeys = inputs
+            .Where(input => input.Source == InvocationInputSource.Query && routeKeys.Contains(input.Key))
+            .Select(static input => input.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return inputs
+            .Where(input => !(input.Source == InvocationInputSource.Query && mirroredKeys.Contains(input.Key)))
+            .Select(input => input.Source == InvocationInputSource.Path && mirroredKeys.Contains(input.Key)
+                ? input with { MirrorToQuery = true }
+                : input)
+            .ToArray();
+    }
+
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
     {
         var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
@@ -333,7 +353,13 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             switch (input.Source)
             {
                 case InvocationInputSource.Path:
-                    routeValues[input.Key] = ToRequestValues(value, input.IsTyped).FirstOrDefault() ?? string.Empty;
+                    var routeValue = ToRequestValues(value, input.IsTyped).FirstOrDefault() ?? string.Empty;
+                    routeValues[input.Key] = routeValue;
+                    if (input.MirrorToQuery)
+                    {
+                        query.Add(input.Key, routeValue);
+                    }
+
                     break;
                 case InvocationInputSource.Query:
                     foreach (var requestValue in ToRequestValues(value, input.IsTyped))
@@ -420,6 +446,8 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
 
     private sealed record InvocationInput(string ParameterName, string Key, InvocationInputSource Source, Type Type, bool IsOptional, object? DefaultValue, bool IsTyped)
     {
+        public bool MirrorToQuery { get; init; }
+
         public static InvocationInput? Create(ApiParameterDescription parameter, bool typed)
         {
             InvocationInputSource source;

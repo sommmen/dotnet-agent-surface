@@ -174,17 +174,28 @@ public static class OperationCatalogBuilderExtensions
                 categoryNames[category] = namesInCategory;
             }
 
-            var name = settings.Name is { } nameFactory
-                ? MakeUnique(nameFactory(description), "-", namesInCategory)
-                : MakeUnique(CreateDefaultName(description.HttpMethod!, description.RelativePath!), "_", names);
             ApiEndpointTarget target = usePipeline
                 ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
                 : new DirectEndpointTarget(endpoint!, applicationServices, settings);
             var invocation = new ApiEndpointInvocation(target, description.HttpMethod!, description.RelativePath!, $"{description.HttpMethod} /{description.RelativePath}", shaped ? settings : null);
+            Delegate implementation;
+            try
+            {
+                implementation = invocation.CreateDelegate(description.ParameterDescriptions, typed: shaped);
+            }
+            catch (InvalidOperationException exception)
+            {
+                settings.OnSkipped?.Invoke(description, exception.Message);
+                continue;
+            }
+
+            var name = settings.Name is { } nameFactory
+                ? MakeUnique(nameFactory(description), "-", namesInCategory)
+                : MakeUnique(CreateDefaultName(description.HttpMethod!, description.RelativePath!), "_", names);
             var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
             var safety = shaped ? (settings.SafetyLevel ?? DefaultSafetyLevel)(description) : AgentSafetyLevel.Safe;
             builder.Add(name,
-                invocation.CreateDelegate(description.ParameterDescriptions, typed: shaped),
+                implementation,
                 registration =>
                 {
                     registration.DocumentationMethod = handler;

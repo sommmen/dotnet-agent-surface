@@ -75,4 +75,11 @@ public sealed class AspNetCoreApiExplorerOptions
 
     /// <summary>Gets or sets a callback that adds a caller-facing hint to a failed response, or returns <see langword="null"/> for none.</summary>
     public Func<AspNetCoreEndpointResponse, string?>? DescribeFailure { get; set; }
+
+    /// <summary>
+    /// Gets or sets a callback for a description that cannot become an operation, for example because two inputs share a
+    /// name or it has more than one body. The description is skipped and the rest of the catalog is still built. The default
+    /// skips silently.
+    /// </summary>
+    public Action<ApiDescription, string>? OnSkipped { get; set; }
 }

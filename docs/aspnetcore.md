@@ -88,3 +88,73 @@ With options, parameters are typed from API Explorer. Scalars, enums and `Guid` 
 A response body that is not text or JSON (any content type other than `text/*` or one containing `json`, `xml`, `javascript`, `x-www-form-urlencoded`, `yaml`, `csv` or `html`) is not decoded. It is written to `ArtifactDirectory`, named from the `Content-Disposition` file name or from the content type, with a timestamp and random prefix so downloads never collide. The result then carries `BodyFile` (the full path), `ContentType` and `ContentLength` (bytes) instead of `Body`, and a non-2xx binary response fails with a message that names the saved file.
 
 Without options, `AddFromApiExplorer(apiExplorer, dataSources, services)` behaves as before: inputs are untyped JSON, every status is a successful result, and the category is `aspnetcore`.
+
+## Generic HTTP commands
+
+`AddApiExplorerHttpCommands` replaces hundreds of per-endpoint operations with seven generic commands that call any route in-process through the full middleware pipeline. The catalog stays tiny, so `--help` and the generated skill stay short however large the API is. The pipeline is built once on first use and the host is never started; call it after routes and middleware are configured.
+
+```csharp
+var catalog = new OperationCatalogBuilder()
+    .AddApiExplorerHttpCommands(app, o =>
+    {
+        o.Include = d => d.ActionDescriptor is ControllerActionDescriptor;
+        o.QueryShortcuts.Add("filter");
+        o.QueryShortcuts.Add("orderBy");
+        o.QueryShortcuts.Add("itemsPerPage");
+        o.ConfigureRequest = (http, context) =>
+        {
+            if (context?.Credential is { } token)
+            {
+                http.Request.Headers.Authorization = $"Bearer {token}";
+            }
+
+            return ValueTask.CompletedTask;
+        };
+        o.DescribeFailure = r => r.StatusCode == 401 ? "Pass --token." : null;
+    })
+    .Build();
+```
+
+```text
+myapp get order/3fa85f64-5717-4562-b3fc-2c963f66afa6
+myapp get "/order?itemsPerPage=5" --query search=acme --order-by '[{"key":"createdOn","direction":"desc"}]'
+myapp post order --body @order.json --confirm
+myapp put order/<id> --body - --confirm
+myapp delete order/<id> --confirm --yes
+myapp routes order --method post
+myapp route order/<id>          # every method of the matching route
+myapp route post order          # one route: parameters, body type and JSON schema
+```
+
+| Command | Arguments | Safety |
+| --- | --- | --- |
+| `get` | `<path> [--query k=v]... [--<shortcut> <value>]...` | `Safe`, read-only |
+| `post`, `put`, `patch` | the same plus `--body <json>` (`@file` and `-` work) | `Confirm`: needs `--confirm` |
+| `delete` | the same as `get` | `Dangerous`, destructive: needs `--confirm --yes` |
+| `routes` | `[text] [--method M] [--prefix P]` | `Safe`; rows of method, template, summary, safety (`--fields` and `--full` work) |
+| `route` | `<path>` or `<method> <path>` | `Safe`; template, constrained template, parameters (name, source, type, required), body type and schema, safety, example |
+
+The path is the first positional argument (`--path` also works), may start with `/`, may carry a `?query` and is matched case-insensitively. Query entries merge in this order: the `?query` of the path, each `--query k=v` (repeatable; `k` alone sends an empty value), then the shortcut flags. Every value is URL-encoded. A shortcut is a query key exposed as its own flag: `orderBy` becomes `--order-by` and is sent as `orderBy`. The confirmation gate runs before the path is matched, so a refused call never reaches the application.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The endpoint answered with a 2xx status. |
+| `1` | The endpoint answered with an error status (`HTTP 404 Not Found` plus the body; disable with `FailOnErrorStatus = false`), a confirmation was missing, or the pipeline threw. |
+| `2` | Usage error, nothing was sent: no route matches (the message lists up to 5 nearest `METHOD template` suggestions), the route exists for other methods only (for example "order/{id:guid} exists for GET, PUT; not POST."), or a required argument is missing. |
+
+Options (`ApiExplorerHttpCommandOptions`): `ConfigureRequest`, `Include`, `SafetyLevel` (only what `routes` and `route` display; a verb command's gate is fixed), `FailOnErrorStatus`, `DescribeFailure` and `ArtifactDirectory` mean what they do in `AspNetCoreApiExplorerOptions`. `Category` is `null` by default, so the commands sit at the command-line root; set it (for example `http`) to nest them. `Verbs` selects the verb commands, `QueryShortcuts` adds query flags, `IncludeRouteCommands` turns `routes` and `route` off and `CommandName` renames a command. Responses, headers (`--headers`) and binary bodies (`BodyFile`) are shaped exactly as for `AddFromApiExplorer` in pipeline mode.
+
+### Route index
+
+`ApiRouteIndex` is the matching engine behind the commands and is public for other hosts, for example to validate a path before sending it:
+
+```csharp
+var index = ApiRouteIndex.Create(app.Services, include: d => d.ActionDescriptor is ControllerActionDescriptor);
+ApiRouteMatch? match = index.Match("POST", "/order/123/cancel?force=true"); // Route, RouteValues
+IReadOnlyList<ApiRouteInfo> any = index.MatchAnyMethod("order/123");        // every method of the template
+IReadOnlyList<ApiRouteInfo> near = index.Suggest("GET", "orders/1", 5);
+IReadOnlyList<ApiRouteInfo> found = index.Search("order", method: "post", prefix: "order");
+ApiRouteDetails details = index.Describe(match!.Route);                     // parameters, BodyType, BodySchema
+```
+
+Matching follows ASP.NET Core routing: literal segments are case-insensitive, inline constraints (`{id:guid}`) apply, and literal routes win over parameterized ones (`items/search` before `items/{id}`). `[AgentSurfaceIgnore]` endpoints and descriptions rejected by `include` are not indexed. Summaries come from `EndpointSummary` metadata or the handler's XML documentation. The records are serializable and leave the `ApiDescription` out.

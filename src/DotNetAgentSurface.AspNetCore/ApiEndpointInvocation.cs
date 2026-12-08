@@ -426,87 +426,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         SchemaTypes = inputs
             .Where(static input => input.Type == typeof(JsonElement?) && input.SchemaType is not null)
             .ToDictionary(static input => input.ParameterName, static input => input.SchemaType!, StringComparer.Ordinal);
-        var parameterTypes = inputs
-            .Select(static input => input.Type)
-            .Append(typeof(OperationInvocationContext))
-            .Append(typeof(CancellationToken))
-            .ToArray();
-        var returnType = typeof(Task<AspNetCoreEndpointResponse>);
-        var delegateType = Expression.GetDelegateType([.. parameterTypes, returnType]);
-
-        var assembly = AssemblyBuilder.DefineDynamicAssembly(
-            new AssemblyName($"DotNetAgentSurface.AspNetCore.Invocation.{Guid.NewGuid():N}"),
-            AssemblyBuilderAccess.Run);
-        var module = assembly.DefineDynamicModule("Invocation");
-        var typeBuilder = module.DefineType(
-            "EndpointInvocation",
-            TypeAttributes.Public | TypeAttributes.Sealed);
-        var wrapperDelegateField = typeBuilder.DefineField(
-            "_wrapperDelegate",
-            typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>),
-            FieldAttributes.Private | FieldAttributes.InitOnly);
-        var constructor = typeBuilder.DefineConstructor(
-            MethodAttributes.Public,
-            CallingConventions.Standard,
-            [typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>)]);
-        var constructorIl = constructor.GetILGenerator();
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Ldarg_1);
-        constructorIl.Emit(OpCodes.Stfld, wrapperDelegateField);
-        constructorIl.Emit(OpCodes.Ret);
-
-        var methodBuilder = typeBuilder.DefineMethod(
-            "InvokeAsync",
-            MethodAttributes.Public,
-            returnType,
-            parameterTypes);
-        for (var index = 0; index < inputs.Length; index++)
-        {
-            var input = inputs[index];
-            if (input.IsOptional)
-            {
-                methodBuilder.DefineParameter(index + 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, input.ParameterName)
-                    .SetConstant(input.DefaultValue);
-            }
-            else
-            {
-                methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, input.ParameterName);
-            }
-        }
-
-        methodBuilder.DefineParameter(parameterTypes.Length - 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, "invocationContext").SetConstant(null);
-        methodBuilder.DefineParameter(parameterTypes.Length, ParameterAttributes.None, "cancellationToken");
-        var il = methodBuilder.GetILGenerator();
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldfld, wrapperDelegateField);
-
-        il.Emit(OpCodes.Ldc_I4, inputs.Length);
-        il.Emit(OpCodes.Newarr, typeof(object));
-        for (var index = 0; index < inputs.Length; index++)
-        {
-            il.Emit(OpCodes.Dup);
-            il.Emit(OpCodes.Ldc_I4, index);
-            il.Emit(OpCodes.Ldarg, index + 1);
-            if (inputs[index].Type.IsValueType)
-            {
-                il.Emit(OpCodes.Box, inputs[index].Type);
-            }
-
-            il.Emit(OpCodes.Stelem_Ref);
-        }
-
-        il.Emit(OpCodes.Ldarg, parameterTypes.Length - 1);
-        il.Emit(OpCodes.Ldarg, parameterTypes.Length);
-        il.Emit(OpCodes.Callvirt, typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>).GetMethod("Invoke")!);
-        il.Emit(OpCodes.Ret);
-
-        var wrapperType = typeBuilder.CreateType()!;
-        var invocationWrapper = CreateInvocationWrapper();
-        var wrapper = Activator.CreateInstance(wrapperType, invocationWrapper)!;
-        return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
+        return EmittedEndpointDelegate.Create(
+            inputs.Select(static input => new EmittedInput(input.ParameterName, input.Type, input.IsOptional, input.DefaultValue)).ToArray(),
+            CreateInvocationWrapper());
     }
 
     // ApiExplorer reports one input per binding site, so a route value that a [FromQuery] model also binds, or a query key
@@ -570,6 +492,12 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
     {
         var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
+        return Shape(response, context, shaping);
+    }
+
+    /// <summary>Applies the caller-facing shaping of a response: header visibility, parsed JSON and failure on an error status.</summary>
+    internal static AspNetCoreEndpointResponse Shape(AspNetCoreEndpointResponse response, OperationInvocationContext? context, AspNetCoreApiExplorerOptions? shaping)
+    {
         response = response with { IncludeHeaders = context?.IncludeResponseHeaders == true };
         if (shaping is null)
         {

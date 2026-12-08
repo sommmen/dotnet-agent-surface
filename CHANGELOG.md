@@ -44,6 +44,11 @@ versioning and removals go through a deprecation cycle.
 
 - `OperationUsageException` (derives from `OperationException`) lets an operation report wrong caller input. `OperationInvocationResult.IsUsageError` (and the factory `OperationInvocationResult.UsageFailure(string)`) marks the failure, `DefaultOperationExceptionMapper` keeps the message verbatim, and the CLI exits 2 instead of 1. MCP reports it as any other `OperationException`.
 
+### Added (generic HTTP commands)
+
+- `ApiRouteIndex` (`Create`, `Routes`, `Search`, `Match`, `MatchAnyMethod`, `Suggest`, `Describe`) with the records `ApiRouteInfo`, `ApiRouteMatch`, `ApiRouteParameter` and `ApiRouteDetails` in `DotNetAgentSurface.AspNetCore`. It indexes the API Explorer routes and matches a method and path the way ASP.NET Core routing does (case-insensitive literals, inline constraints, literal-before-parameter precedence), suggests the nearest routes for a miss, and describes a route's parameters, body type and JSON schema.
+- `OperationCatalogBuilder.AddApiExplorerHttpCommands(IHost, Action<ApiExplorerHttpCommandOptions>?)` registers generic `get`, `post`, `put`, `patch` and `delete` commands (`<path> [--query k=v]... [--body]`, plus configurable query shortcut flags) and the `routes` and `route` introspection commands. Requests run through the application pipeline with the safety of the verb; a path that matches no route, or a verb the route does not accept, exits 2 with suggestions and sends nothing. See [docs/aspnetcore.md](docs/aspnetcore.md#generic-http-commands).
+- `OperationSchemaGenerator.GenerateTypeSchema(Type, string?)` generates a JSON schema for a bare type (for example a request body model) with the same depth, cycle and JSON-DOM safeguards as input schemas; it never throws.
 ### Added (endpoint opt-out)
 
 - `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.

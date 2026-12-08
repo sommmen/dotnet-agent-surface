@@ -55,7 +55,7 @@ For example, the default Hangfire recurring trigger is `Confirm`:
 
 ```powershell
 your-host Hangfire trigger-recurring-hangfire --job-id nightly-cleanup
-# exits 1; Operation 'trigger-recurring-hangfire' requires explicit confirmation.
+# exits 1; Operation 'trigger-recurring-hangfire' requires explicit confirmation. Pass --confirm.
 
 your-host Hangfire trigger-recurring-hangfire --job-id nightly-cleanup --confirm
 # invokes the operation
@@ -63,6 +63,7 @@ your-host Hangfire trigger-recurring-hangfire --job-id nightly-cleanup --confirm
 
 `--yes` strengthens an already explicit `--confirm`; it is required for an
 operation marked `Dangerous`. It does not cause a prompt or bypass a policy.
+The CLI names the flags the operation needs in its refusal: `Pass --confirm.` for a `Confirm` operation, `It is dangerous: pass --confirm --yes.` for a `Dangerous` one, and `--yes is also required: pass --confirm --yes.` when `--confirm` alone was given. `--yes` without `--confirm` counts as neither. MCP and other surfaces keep the plain `requires explicit confirmation.` message.
 A policy denial has exit code **1**. Cancellation propagates as exit code
 **130**. Command/input usage errors have exit code **2**.
 

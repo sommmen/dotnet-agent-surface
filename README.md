@@ -96,7 +96,7 @@ Keeping the MCP server outside a WinForms or WPF process prevents protocol traff
 | `DotNetAgentSurface.CommandLine` | CLI adapter and skill generator |
 | `DotNetAgentSurface.Mcp` | MCP adapter over stdio |
 | `DotNetAgentSurface.Hosting` | One executable serving MCP and CLI through `AgentSurfaceApplication` |
-| `DotNetAgentSurface.AspNetCore` | Discovers operations from ASP.NET Core [API Explorer](docs/aspnetcore.md) |
+| `DotNetAgentSurface.AspNetCore` | Discovers operations from ASP.NET Core [API Explorer](docs/aspnetcore.md), or serves any route through generic [get/post/outes commands](docs/aspnetcore.md#generic-http-commands) |
 | `DotNetAgentSurface.Hangfire` | Exposes [Hangfire](docs/hangfire.md) recurring and class-based jobs |
 | `DotNetAgentSurface.SignalR` | Server-to-client SignalR send operations |
 

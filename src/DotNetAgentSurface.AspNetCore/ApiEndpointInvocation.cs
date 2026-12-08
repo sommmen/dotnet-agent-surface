@@ -10,8 +10,10 @@ using System.Text.RegularExpressions;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
@@ -203,6 +205,12 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
         features.Set<IServiceProvidersFeature>(new ServiceProvidersFeature { RequestServices = scope.ServiceProvider });
         features.Set<IHttpRequestLifetimeFeature>(new HttpRequestLifetimeFeature { RequestAborted = cancellationToken });
 
+        var guard = request.EndpointGuard is { } check ? new GuardedEndpointFeature(check) : null;
+        if (guard is not null)
+        {
+            features.Set<IEndpointFeature>(guard);
+        }
+
         var factory = applicationServices.GetRequiredService<IHttpContextFactory>();
         var context = factory.Create(features);
         try
@@ -213,6 +221,11 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
             }
 
             await pipeline.Value(context).ConfigureAwait(false);
+            if (guard?.Rejected is { } rejected)
+            {
+                throw new OperationUsageException($"`{request.Path.Value}` resolves to an endpoint that is not exposed ({rejected.DisplayName}).");
+            }
+
             await context.Response.CompleteAsync().ConfigureAwait(false);
             return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
         }
@@ -227,6 +240,56 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
                 factory.Dispose(context);
             }
         }
+    }
+}
+
+/// <summary>
+/// Holds the endpoint the router selects, but drops one the check rejects so the endpoint middleware has nothing to execute;
+/// the first rejected endpoint is kept so the caller can report it.
+/// </summary>
+internal sealed class GuardedEndpointFeature(Func<Endpoint, bool> isAllowed) : IEndpointFeature
+{
+    public Endpoint? Rejected { get; private set; }
+
+    public Endpoint? Endpoint
+    {
+        get;
+        set
+        {
+            if (value is not null && !isAllowed(value))
+            {
+                Rejected ??= value;
+                value = null;
+            }
+
+            field = value;
+        }
+    }
+}
+
+/// <summary>Decides whether a routed endpoint is the one an API Explorer description was built from.</summary>
+internal static class ExposedEndpoint
+{
+    public static bool Matches(Endpoint endpoint, ApiDescription description)
+    {
+        var action = description.ActionDescriptor;
+        if (endpoint.Metadata.GetMetadata<ActionDescriptor>() is { } routed && routed.Id == action.Id && !string.IsNullOrEmpty(action.Id))
+        {
+            return true;
+        }
+
+        // Minimal API descriptions carry no action id: compare the handler, the route pattern and the HTTP method instead.
+        if (endpoint is not RouteEndpoint route || description.HttpMethod is not { } method)
+        {
+            return false;
+        }
+
+        var handler = action.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
+        var pattern = (route.RoutePattern.RawText ?? string.Empty).Trim('/');
+        return handler is not null
+            && ReferenceEquals(handler, route.Metadata.GetMetadata<MethodInfo>())
+            && string.Equals(pattern, description.RelativePath?.Trim('/'), StringComparison.OrdinalIgnoreCase)
+            && route.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(method, StringComparer.OrdinalIgnoreCase) == true;
     }
 }
 
@@ -379,7 +442,11 @@ internal sealed record ApiEndpointRequest(
     QueryString QueryString,
     IReadOnlyDictionary<string, string> RouteValues,
     byte[]? Body,
-    OperationInvocationContext? Context);
+    OperationInvocationContext? Context)
+{
+    /// <summary>Gets a check every endpoint the pipeline's router selects must pass; any other endpoint is not executed and fails the request.</summary>
+    public Func<Endpoint, bool>? EndpointGuard { get; init; }
+}
 
 internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, string method, string pathTemplate, string displayName, AspNetCoreApiExplorerOptions? shaping = null)
 {
@@ -426,87 +493,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         SchemaTypes = inputs
             .Where(static input => input.Type == typeof(JsonElement?) && input.SchemaType is not null)
             .ToDictionary(static input => input.ParameterName, static input => input.SchemaType!, StringComparer.Ordinal);
-        var parameterTypes = inputs
-            .Select(static input => input.Type)
-            .Append(typeof(OperationInvocationContext))
-            .Append(typeof(CancellationToken))
-            .ToArray();
-        var returnType = typeof(Task<AspNetCoreEndpointResponse>);
-        var delegateType = Expression.GetDelegateType([.. parameterTypes, returnType]);
-
-        var assembly = AssemblyBuilder.DefineDynamicAssembly(
-            new AssemblyName($"DotNetAgentSurface.AspNetCore.Invocation.{Guid.NewGuid():N}"),
-            AssemblyBuilderAccess.Run);
-        var module = assembly.DefineDynamicModule("Invocation");
-        var typeBuilder = module.DefineType(
-            "EndpointInvocation",
-            TypeAttributes.Public | TypeAttributes.Sealed);
-        var wrapperDelegateField = typeBuilder.DefineField(
-            "_wrapperDelegate",
-            typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>),
-            FieldAttributes.Private | FieldAttributes.InitOnly);
-        var constructor = typeBuilder.DefineConstructor(
-            MethodAttributes.Public,
-            CallingConventions.Standard,
-            [typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>)]);
-        var constructorIl = constructor.GetILGenerator();
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Ldarg_1);
-        constructorIl.Emit(OpCodes.Stfld, wrapperDelegateField);
-        constructorIl.Emit(OpCodes.Ret);
-
-        var methodBuilder = typeBuilder.DefineMethod(
-            "InvokeAsync",
-            MethodAttributes.Public,
-            returnType,
-            parameterTypes);
-        for (var index = 0; index < inputs.Length; index++)
-        {
-            var input = inputs[index];
-            if (input.IsOptional)
-            {
-                methodBuilder.DefineParameter(index + 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, input.ParameterName)
-                    .SetConstant(input.DefaultValue);
-            }
-            else
-            {
-                methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, input.ParameterName);
-            }
-        }
-
-        methodBuilder.DefineParameter(parameterTypes.Length - 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, "invocationContext").SetConstant(null);
-        methodBuilder.DefineParameter(parameterTypes.Length, ParameterAttributes.None, "cancellationToken");
-        var il = methodBuilder.GetILGenerator();
-
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldfld, wrapperDelegateField);
-
-        il.Emit(OpCodes.Ldc_I4, inputs.Length);
-        il.Emit(OpCodes.Newarr, typeof(object));
-        for (var index = 0; index < inputs.Length; index++)
-        {
-            il.Emit(OpCodes.Dup);
-            il.Emit(OpCodes.Ldc_I4, index);
-            il.Emit(OpCodes.Ldarg, index + 1);
-            if (inputs[index].Type.IsValueType)
-            {
-                il.Emit(OpCodes.Box, inputs[index].Type);
-            }
-
-            il.Emit(OpCodes.Stelem_Ref);
-        }
-
-        il.Emit(OpCodes.Ldarg, parameterTypes.Length - 1);
-        il.Emit(OpCodes.Ldarg, parameterTypes.Length);
-        il.Emit(OpCodes.Callvirt, typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>).GetMethod("Invoke")!);
-        il.Emit(OpCodes.Ret);
-
-        var wrapperType = typeBuilder.CreateType()!;
-        var invocationWrapper = CreateInvocationWrapper();
-        var wrapper = Activator.CreateInstance(wrapperType, invocationWrapper)!;
-        return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
+        return EmittedEndpointDelegate.Create(
+            inputs.Select(static input => new EmittedInput(input.ParameterName, input.Type, input.IsOptional, input.DefaultValue)).ToArray(),
+            CreateInvocationWrapper());
     }
 
     // ApiExplorer reports one input per binding site, so a route value that a [FromQuery] model also binds, or a query key
@@ -570,6 +559,12 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
     {
         var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
+        return Shape(response, context, shaping);
+    }
+
+    /// <summary>Applies the caller-facing shaping of a response: header visibility, parsed JSON and failure on an error status.</summary>
+    internal static AspNetCoreEndpointResponse Shape(AspNetCoreEndpointResponse response, OperationInvocationContext? context, AspNetCoreApiExplorerOptions? shaping)
+    {
         response = response with { IncludeHeaders = context?.IncludeResponseHeaders == true };
         if (shaping is null)
         {

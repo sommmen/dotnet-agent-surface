@@ -336,15 +336,56 @@ public sealed class CliErgonomicsTests : IDisposable
         Assert.Contains("--headers", help.Output);
     }
 
+    [Fact]
+    public async Task Usage_exceptions_exit_2_with_the_message_verbatim_while_operation_exceptions_exit_1()
+    {
+        var adapter = CreateAdapter(new Operations(), options: new OperationCommandLineOptions { FlattenOperationErrors = true });
+
+        var usage = await adapter.ExecuteAsync(["fail-usage"], TestContext.Current.CancellationToken);
+        var plain = await adapter.ExecuteAsync(["fail-operation"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, usage.ExitCode);
+        Assert.Equal("No route matches.\nDid you mean: GET Order", usage.Error);
+        Assert.Equal(1, plain.ExitCode);
+        Assert.Equal("first\nsecond", plain.Error);
+    }
+    [Theory]
+    [InlineData("gated-confirm", new string[0], "Operation 'gated-confirm' requires explicit confirmation. Pass --confirm.")]
+    [InlineData("gated-confirm", new[] { "--yes" }, "Operation 'gated-confirm' requires explicit confirmation. Pass --confirm.")]
+    [InlineData("gated-dangerous", new string[0], "Operation 'gated-dangerous' requires explicit confirmation. It is dangerous: pass --confirm --yes.")]
+    [InlineData("gated-dangerous", new[] { "--yes" }, "Operation 'gated-dangerous' requires explicit confirmation. It is dangerous: pass --confirm --yes.")]
+    [InlineData("gated-dangerous", new[] { "--confirm" }, "Operation 'gated-dangerous' requires explicit confirmation. --yes is also required: pass --confirm --yes.")]
+    public async Task Confirmation_refusals_name_the_flags_the_operation_needs(string operation, string[] flags, string expected)
+    {
+        var result = await CreateAdapter(new Operations(), invoker: new OperationInvoker(new SingleServiceProvider(new Operations()), policies: [new DangerousOperationConfirmationPolicy()]))
+            .ExecuteAsync([operation, ..flags], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(expected, result.Error);
+    }
+
+    [Fact]
+    public async Task Confirmed_gated_operations_run()
+    {
+        var invoker = new OperationInvoker(new SingleServiceProvider(new Operations()), policies: [new DangerousOperationConfirmationPolicy()]);
+
+        var confirm = await CreateAdapter(new Operations(), invoker: invoker).ExecuteAsync(["gated-confirm", "--confirm"], TestContext.Current.CancellationToken);
+        var dangerous = await CreateAdapter(new Operations(), invoker: invoker).ExecuteAsync(["gated-dangerous", "--confirm", "--yes"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, confirm.ExitCode);
+        Assert.Equal(0, dangerous.ExitCode);
+    }
+
     private static OperationCommandLineAdapter CreateAdapter(
         Operations operations,
         IAgentOutputRenderer? renderer = null,
-        OperationCommandLineOptions? options = null)
+        OperationCommandLineOptions? options = null,
+        OperationInvoker? invoker = null)
     {
         var catalog = OperationCatalog.Discover(typeof(Operations));
         return new OperationCommandLineAdapter(
             catalog,
-            new OperationInvoker(new SingleServiceProvider(operations)),
+            invoker ?? new OperationInvoker(new SingleServiceProvider(operations)),
             renderer ?? new ToonAgentOutputRenderer(),
             options: options);
     }
@@ -373,6 +414,12 @@ public sealed class CliErgonomicsTests : IDisposable
         [AgentOperation("echo", "Echoes")]
         public string Echo(string value) => value;
 
+        [AgentOperation("fail-usage", "Fails with a usage error")]
+        public string FailUsage() => throw new OperationUsageException("No route matches.\nDid you mean: GET Order");
+
+        [AgentOperation("fail-operation", "Fails with an operation error")]
+        public string FailOperation() => throw new OperationException("first\nsecond");
+
         [AgentOperation("fail-plain", "Fails")]
         public string FailPlain() => throw new InvalidOperationException("first\nsecond");
 
@@ -394,6 +441,12 @@ public sealed class CliErgonomicsTests : IDisposable
 
         [AgentOperation("export", "Exports")]
         public string Export(string output, string fields) => $"{output}|{fields}";
+
+        [AgentOperation("gated-confirm", "Needs confirmation", SafetyLevel = AgentSafetyLevel.Confirm)]
+        public string GatedConfirm() => "ok";
+
+        [AgentOperation("gated-dangerous", "Needs dangerous confirmation", SafetyLevel = AgentSafetyLevel.Dangerous)]
+        public string GatedDangerous() => "ok";
 
         [AgentOperation("mcp-only", "Hidden from the CLI", Surfaces = AgentSurfaces.Mcp)]
         public string McpOnly() => "x";

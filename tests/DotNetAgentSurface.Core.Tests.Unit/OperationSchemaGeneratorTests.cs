@@ -201,6 +201,81 @@ public sealed class OperationSchemaGeneratorTests
         Assert.Equal("integer", properties.GetProperty("count").GetProperty("type").GetString());
     }
 
+    [Fact]
+    public void GenerateTypeSchema_describes_a_model_with_camel_case_properties_and_the_description()
+    {
+        using var document = new OperationSchemaGenerator().GenerateTypeSchema(typeof(SimpleModel), "A simple model");
+        var schema = document.RootElement;
+
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.Equal("A simple model", schema.GetProperty("description").GetString());
+        Assert.Equal("string", schema.GetProperty("properties").GetProperty("displayName").GetProperty("type").GetString());
+        Assert.Equal("integer", schema.GetProperty("properties").GetProperty("itemCount").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public void GenerateTypeSchema_keeps_a_cyclic_model_finite_with_resolvable_references()
+    {
+        using var document = new OperationSchemaGenerator().GenerateTypeSchema(typeof(CyclicA));
+        var schema = document.RootElement;
+        var text = schema.GetRawText();
+
+        Assert.True(text.Contains("$ref", StringComparison.Ordinal) || text.Contains("{}", StringComparison.Ordinal), text);
+        Assert.True(MaxNesting(schema) < 40, $"nesting {MaxNesting(schema)}");
+        AssertReferencesResolve(schema, schema);
+    }
+
+    [Fact]
+    public void GenerateTypeSchema_prunes_a_model_deeper_than_the_serializer_depth_limit()
+    {
+        using var document = new OperationSchemaGenerator().GenerateTypeSchema(typeof(DeepChain.L0));
+        var schema = document.RootElement;
+
+        Assert.True(MaxNesting(schema) < 40, $"nesting {MaxNesting(schema)}");
+        Assert.Contains("{}", schema.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(typeof(JObject))]
+    [InlineData(typeof(JToken))]
+    [InlineData(typeof(JsonElement))]
+    [InlineData(typeof(JsonDocument))]
+    public void GenerateTypeSchema_describes_a_json_dom_type_as_any_json_without_its_clr_members(Type type)
+    {
+        using var document = new OperationSchemaGenerator().GenerateTypeSchema(type, "Any JSON");
+        var schema = document.RootElement;
+
+        Assert.False(schema.TryGetProperty("properties", out _), schema.GetRawText());
+        Assert.False(schema.TryGetProperty("type", out _), schema.GetRawText());
+        Assert.Equal("Any JSON", schema.GetProperty("description").GetString());
+    }
+
+    [Theory]
+    [InlineData(typeof(void))]
+    [InlineData(typeof(int*))]
+    [InlineData(typeof(List<>))]
+    [InlineData(typeof(Span<int>))]
+    [InlineData(typeof(Action))]
+    [InlineData(typeof(Type))]
+    public void GenerateTypeSchema_never_throws_and_returns_a_json_object(Type type)
+    {
+        using var document = new OperationSchemaGenerator().GenerateTypeSchema(type, "Fallback");
+
+        Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
+    }
+
+    [Fact]
+    public void GenerateTypeSchema_rejects_a_null_type()
+    {
+        Assert.Throws<ArgumentNullException>(() => new OperationSchemaGenerator().GenerateTypeSchema(null!));
+    }
+
+    public sealed class SimpleModel
+    {
+        public string DisplayName { get; set; } = string.Empty;
+
+        public int ItemCount { get; set; }
+    }
     private static void AssertReferencesResolve(JsonElement root, JsonElement node)
     {
         if (node.ValueKind == JsonValueKind.Object)

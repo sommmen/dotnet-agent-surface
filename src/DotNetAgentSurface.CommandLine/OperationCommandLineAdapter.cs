@@ -367,7 +367,7 @@ public sealed class OperationCommandLineAdapter
     {
         var remaining = args.Skip(startIndex).ToArray();
 
-        if (remaining.Any(static arg => arg is "--help" or "-h"))
+        if (remaining.TakeWhile(static arg => arg != "--").Any(static arg => arg is "--help" or "-h"))
         {
             return CommandLineExecutionResult.Success(RenderOperationHelp(operation));
         }
@@ -397,8 +397,10 @@ public sealed class OperationCommandLineAdapter
         {
             var error = invocation.ErrorIsVerbatim && !string.IsNullOrWhiteSpace(invocation.Error)
                 ? invocation.Error!
-                : FormatOperationError(invocation.Error);
-            return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : 1);
+                : FormatOperationError(invocation.IsConfirmationRequired
+                    ? $"{invocation.Error} {ConfirmationHint(operation, state)}"
+                    : invocation.Error);
+            return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : invocation.IsUsageError ? 2 : 1);
         }
 
         if (operation.IsIdempotent && invocation.Value is OperationNoOp noOp)
@@ -433,6 +435,13 @@ public sealed class OperationCommandLineAdapter
         var renderer = state.Renderer ?? _defaultRenderer;
         return CommandLineExecutionResult.Success(renderer.Render(projection));
     }
+
+    private static string ConfirmationHint(OperationDescriptor operation, GlobalState state) =>
+        operation.SafetyLevel != AgentSafetyLevel.Dangerous
+            ? "Pass --confirm."
+            : state.Confirm
+                ? "--yes is also required: pass --confirm --yes."
+                : "It is dangerous: pass --confirm --yes.";
 
     private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat, bool includeResponseHeaders) =>
         context is null
@@ -639,13 +648,59 @@ public sealed class OperationCommandLineAdapter
         var inputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         var collections = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         var stdinConsumed = false;
+        var positionals = parameters.Where(static parameter => parameter.Position is not null).OrderBy(static parameter => parameter.Position).ToArray();
+        var positionalsSupplied = 0;
+        var positionalNames = new HashSet<string>(StringComparer.Ordinal);
+        var flagsEnded = false;
 
         for (var index = 0; index < arguments.Length; index++)
         {
             var token = arguments[index];
-            if (!TrySplitFlag(token, out var name, out var inlineValue))
+            if (!flagsEnded && token == "--" && positionals.Length > 0)
             {
-                throw new CommandLineUsageException($"Unexpected positional argument at position {index + 1}. Supply inputs as flags: --name value or --name=value.");
+                flagsEnded = true;
+                continue;
+            }
+
+            if (flagsEnded || !TrySplitFlag(token, out var name, out var inlineValue))
+            {
+                if (positionals.Length == 0)
+                {
+                    throw new CommandLineUsageException($"Unexpected positional argument at position {index + 1}. Supply inputs as flags: --name value or --name=value.");
+                }
+
+                var target = positionalsSupplied < positionals.Length
+                    ? positionals[positionalsSupplied]
+                    : positionals[^1] is { } last && CommandLineValueConverter.TryGetCollectionElementType(last.ParameterType, out _) ? last : null;
+                if (target is null)
+                {
+                    throw new CommandLineUsageException($"Unexpected positional argument '{token}'. Usage: {RenderUsage(operation)}");
+                }
+
+                positionalsSupplied++;
+                var isCollection = CommandLineValueConverter.TryGetCollectionElementType(target.ParameterType, out _);
+                if (!isCollection && inputs.ContainsKey(target.Name))
+                {
+                    throw new CommandLineUsageException(DuplicateInputMessage(target));
+                }
+
+                positionalNames.Add(target.Name);
+                var positionalValue = ResolveValue(token, ref stdinConsumed);
+                if (isCollection)
+                {
+                    if (!collections.TryGetValue(target.Name, out var items))
+                    {
+                        collections[target.Name] = items = [];
+                    }
+
+                    items.Add(positionalValue);
+                }
+                else
+                {
+                    inputs[target.Name] = CommandLineValueConverter.ToJson(target.ParameterType, positionalValue);
+                }
+
+                continue;
             }
 
             var key = OperationNaming.ToMatchKey(name);
@@ -653,6 +708,11 @@ public sealed class OperationCommandLineAdapter
 
             if (isLong && byKey.TryGetValue(key, out var parameter))
             {
+                if (positionalNames.Contains(parameter.Name) && !CommandLineValueConverter.TryGetCollectionElementType(parameter.ParameterType, out _))
+                {
+                    throw new CommandLineUsageException(DuplicateInputMessage(parameter));
+                }
+
                 if (CommandLineValueConverter.IsBoolean(parameter.ParameterType))
                 {
                     inputs[parameter.Name] = ReadBooleanSwitch(token, inlineValue, arguments, ref index);
@@ -702,6 +762,9 @@ public sealed class OperationCommandLineAdapter
 
         return inputs;
     }
+
+    private static string DuplicateInputMessage(OperationParameterDescriptor parameter) =>
+        $"Input '{parameter.Name}' was specified more than once, as both a positional argument and --{OperationNaming.ToKebabCase(parameter.Name)}.";
 
     private static JsonElement ReadBooleanSwitch(string token, string? inlineValue, string[] arguments, ref int index)
     {
@@ -963,17 +1026,12 @@ public sealed class OperationCommandLineAdapter
     private string RenderOperationHelp(OperationDescriptor operation)
     {
         var parameters = operation.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
-        var commandPath = string.Join(" ", OperationCatalog.GetCategorySegments(operation.Category).Append(OperationNaming.ToKebabCase(operation.Name)));
-        var usage = string.Join(" ", parameters.Select(parameter =>
-        {
-            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter)}>")}";
-            return IsRequired(parameter) ? text : $"[{text}]";
-        }));
+        var commandPath = GetCommandPath(operation);
         var lines = new List<string>
         {
             $"{OperationNaming.ToKebabCase(operation.Name)}: {operation.Description}",
             string.Empty,
-            $"Usage: {commandPath}{(usage.Length > 0 ? " " + usage : string.Empty)}",
+            $"Usage: {RenderUsage(operation)}",
         };
 
         if (parameters.Length > 0)
@@ -995,6 +1053,26 @@ public sealed class OperationCommandLineAdapter
         return string.Join("\n", lines);
     }
 
+    private static string GetCommandPath(OperationDescriptor operation) =>
+        string.Join(" ", OperationCatalog.GetCategorySegments(operation.Category).Append(OperationNaming.ToKebabCase(operation.Name)));
+
+    private static string RenderUsage(OperationDescriptor operation)
+    {
+        var parameters = operation.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
+        var positionals = parameters.Where(static parameter => parameter.Position is not null).OrderBy(static parameter => parameter.Position).Select(parameter =>
+        {
+            var repeat = CommandLineValueConverter.TryGetCollectionElementType(parameter.ParameterType, out _) ? "..." : string.Empty;
+            var text = $"<{OperationNaming.ToKebabCase(parameter.Name)}>{repeat}";
+            return IsRequired(parameter) ? text : $"[{text}]";
+        });
+        var flags = parameters.Where(static parameter => parameter.Position is null).Select(parameter =>
+        {
+            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter)}>")}";
+            return IsRequired(parameter) ? text : $"[{text}]";
+        });
+        return string.Join(" ", new[] { GetCommandPath(operation) }.Concat(positionals).Concat(flags));
+    }
+
     private static bool IsRequired(OperationParameterDescriptor parameter) => parameter.IsRequired;
 
     private static string RenderParameterHelp(OperationParameterDescriptor parameter)
@@ -1003,6 +1081,11 @@ public sealed class OperationCommandLineAdapter
         var isBoolean = CommandLineValueConverter.IsBoolean(parameter.ParameterType);
         var text = isBoolean ? $"  {flag} [true|false]" : $"  {flag} <{FriendlyTypeName(parameter, detailed: true)}>";
         var traits = new List<string> { IsRequired(parameter) ? "required" : "optional" };
+        if (parameter.Position is { } position)
+        {
+            traits.Add($"positional {position + 1}");
+        }
+
         if (parameter.IsOptional && parameter.DefaultValue is not null && parameter.DefaultValue is not DBNull)
         {
             traits.Add($"default: {parameter.DefaultValue}");

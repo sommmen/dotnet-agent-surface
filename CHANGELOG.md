@@ -31,11 +31,28 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Changed
+
+- The CLI's confirmation refusal now names the flags the operation needs: `Pass --confirm.` for a `Confirm` operation, `It is dangerous: pass --confirm --yes.` for a `Dangerous` one, and `--yes is also required: pass --confirm --yes.` after `--confirm` alone. The first sentence is unchanged, and MCP keeps the plain message. `OperationInvocationResult.IsConfirmationRequired` is set when a confirmation-enforcing policy denies.
+
 ### Fixed
 
 - `--help`, skill generation and `OperationTypeNames.Format` no longer overflow the stack on a `Newtonsoft.Json.Linq.JObject` (or any self-referencing sequence/dictionary type) parameter. JSON document types now render as `json` and are never listed as a model; the new public `OperationTypeNames.IsJsonDocumentType(Type)` recognises `JsonElement`, `JsonDocument`, `JsonNode` and its subclasses, and Newtonsoft `JToken` subclasses by name (no Newtonsoft.Json dependency). A JSON document type is a single CLI value, never a repeatable collection, and ASP.NET Core API Explorer records no `SchemaType` for it.
 - Input schema generation no longer throws `The depth of the generated JSON schema exceeds the JsonSerializerOptions.MaxDepth setting` for deep request models: it retries with a larger `MaxDepth` and prunes the schema to 8 levels (deeper parts become `{}`), a model that still cannot be described becomes `{}` without losing the operation's other parameters, and a JSON document parameter (`JsonElement`, `JObject`) is described as any JSON value instead of its CLR members. Cyclic models keep their `$ref` cycle. Skill `generate` and the CLI help degrade a single operation or parameter to `json` or an empty object schema instead of failing the whole run.
 
+### Added (positional CLI parameters)
+
+- `OperationRegistrationOptions.PositionalParameters` (`List<string>`) and `AgentOperationAttribute.PositionalParameters` (`string[]`) name caller-facing parameters the CLI also accepts as ordered bare arguments, so `get order/1` equals `get --path order/1`. `OperationParameterDescriptor.Position` (`int?`) exposes the zero-based position. Only the last positional may be a collection (it takes the remaining tokens); an unknown, ambient or repeated name throws `OperationCatalogException`. A literal `--` ends flag parsing; supplying a parameter both ways or too many positionals exits 2. Help shows `get <path> [--query <string[]>]` and the generated skill references show `` `<path>` / `--path` ``. MCP is unchanged.
+
+### Added (usage errors from operations)
+
+- `OperationUsageException` (derives from `OperationException`) lets an operation report wrong caller input. `OperationInvocationResult.IsUsageError` (and the factory `OperationInvocationResult.UsageFailure(string)`) marks the failure, `DefaultOperationExceptionMapper` keeps the message verbatim, and the CLI exits 2 instead of 1. MCP reports it as any other `OperationException`.
+
+### Added (generic HTTP commands)
+
+- `ApiRouteIndex` (`Create`, `Routes`, `Search`, `Match`, `MatchAnyMethod`, `Suggest`, `Describe`) with the records `ApiRouteInfo`, `ApiRouteMatch`, `ApiRouteParameter` and `ApiRouteDetails` in `DotNetAgentSurface.AspNetCore`. It indexes the API Explorer routes and matches a method and path the way ASP.NET Core routing does (case-insensitive literals, inline constraints, literal-before-parameter precedence), suggests the nearest routes for a miss, and describes a route's parameters, body type and JSON schema.
+- `OperationCatalogBuilder.AddApiExplorerHttpCommands(IHost, Action<ApiExplorerHttpCommandOptions>?)` registers generic `get`, `post`, `put`, `patch` and `delete` commands (`<path> [--query k=v]... [--body]`, plus configurable query shortcut flags) and the `routes` and `route` introspection commands. Requests run through the application pipeline with the safety of the verb; a path that matches no route, or a verb the route does not accept, exits 2 with suggestions and sends nothing, and so does a path whose router-selected endpoint is excluded (`Include`, `[AgentSurfaceIgnore]`, `IgnoreApi`) rather than the matched route. See [docs/aspnetcore.md](docs/aspnetcore.md#generic-http-commands).
+- `OperationSchemaGenerator.GenerateTypeSchema(Type, string?)` generates a JSON schema for a bare type (for example a request body model) with the same depth, cycle and JSON-DOM safeguards as input schemas; it never throws.
 ### Added (endpoint opt-out)
 
 - `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.

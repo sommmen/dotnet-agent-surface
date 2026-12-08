@@ -336,6 +336,19 @@ public sealed class CliErgonomicsTests : IDisposable
         Assert.Contains("--headers", help.Output);
     }
 
+    [Fact]
+    public async Task Usage_exceptions_exit_2_with_the_message_verbatim_while_operation_exceptions_exit_1()
+    {
+        var adapter = CreateAdapter(new Operations(), options: new OperationCommandLineOptions { FlattenOperationErrors = true });
+
+        var usage = await adapter.ExecuteAsync(["fail-usage"], TestContext.Current.CancellationToken);
+        var plain = await adapter.ExecuteAsync(["fail-operation"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, usage.ExitCode);
+        Assert.Equal("No route matches.\nDid you mean: GET Order", usage.Error);
+        Assert.Equal(1, plain.ExitCode);
+        Assert.Equal("first\nsecond", plain.Error);
+    }
     private static OperationCommandLineAdapter CreateAdapter(
         Operations operations,
         IAgentOutputRenderer? renderer = null,
@@ -372,6 +385,12 @@ public sealed class CliErgonomicsTests : IDisposable
 
         [AgentOperation("echo", "Echoes")]
         public string Echo(string value) => value;
+
+        [AgentOperation("fail-usage", "Fails with a usage error")]
+        public string FailUsage() => throw new OperationUsageException("No route matches.\nDid you mean: GET Order");
+
+        [AgentOperation("fail-operation", "Fails with an operation error")]
+        public string FailOperation() => throw new OperationException("first\nsecond");
 
         [AgentOperation("fail-plain", "Fails")]
         public string FailPlain() => throw new InvalidOperationException("first\nsecond");

@@ -40,6 +40,10 @@ versioning and removals go through a deprecation cycle.
 
 - `OperationRegistrationOptions.PositionalParameters` (`List<string>`) and `AgentOperationAttribute.PositionalParameters` (`string[]`) name caller-facing parameters the CLI also accepts as ordered bare arguments, so `get order/1` equals `get --path order/1`. `OperationParameterDescriptor.Position` (`int?`) exposes the zero-based position. Only the last positional may be a collection (it takes the remaining tokens); an unknown, ambient or repeated name throws `OperationCatalogException`. A literal `--` ends flag parsing; supplying a parameter both ways or too many positionals exits 2. Help shows `get <path> [--query <string[]>]` and the generated skill references show `` `<path>` / `--path` ``. MCP is unchanged.
 
+### Added (usage errors from operations)
+
+- `OperationUsageException` (derives from `OperationException`) lets an operation report wrong caller input. `OperationInvocationResult.IsUsageError` (and the factory `OperationInvocationResult.UsageFailure(string)`) marks the failure, `DefaultOperationExceptionMapper` keeps the message verbatim, and the CLI exits 2 instead of 1. MCP reports it as any other `OperationException`.
+
 ### Added (endpoint opt-out)
 
 - `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.

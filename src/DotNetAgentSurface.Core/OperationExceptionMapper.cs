@@ -28,6 +28,7 @@ public sealed record OperationFailureContext(
 /// The default mapping:
 /// <list type="bullet">
 /// <item><description>cancellation becomes a cancelled result;</description></item>
+/// <item><description>an <see cref="OperationUsageException"/> keeps its message verbatim and marks the result <see cref="OperationInvocationResult.IsUsageError"/>;</description></item>
 /// <item><description>an <see cref="OperationException"/> or an MCP SDK <c>McpException</c> keeps its message verbatim, newlines included;</description></item>
 /// <item><description>binding and confirmation-configuration failures keep their (safe) message;</description></item>
 /// <item><description>any other exception is logged with a correlation id and shown as a generic message carrying that id, so
@@ -51,6 +52,11 @@ public sealed class DefaultOperationExceptionMapper : IOperationExceptionMapper
         if (exception is OperationCanceledException)
         {
             return OperationInvocationResult.Cancelled();
+        }
+
+        if (exception is OperationUsageException)
+        {
+            return OperationInvocationResult.UsageFailure(exception.Message);
         }
 
         if (exception is OperationException || IsMcpException(exception))

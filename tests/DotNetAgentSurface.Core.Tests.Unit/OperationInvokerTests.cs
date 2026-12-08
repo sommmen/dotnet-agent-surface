@@ -42,6 +42,43 @@ public sealed class OperationInvokerTests
         Assert.Equal("HELLO", result.Value);
     }
 
+    [Fact]
+    public async Task InvokeAsync_marks_usage_exceptions_and_keeps_the_message_verbatim()
+    {
+        var invoker = new OperationInvoker(new SingleServiceProvider(new UsageOperations()));
+        var catalog = OperationCatalog.Discover(typeof(UsageOperations));
+
+        var sync = await invoker.InvokeAsync(catalog.Operations.Single(operation => operation.Name == "usage"), cancellationToken: TestContext.Current.CancellationToken);
+        var async = await invoker.InvokeAsync(catalog.Operations.Single(operation => operation.Name == "usage-async"), cancellationToken: TestContext.Current.CancellationToken);
+        var plain = await invoker.InvokeAsync(catalog.Operations.Single(operation => operation.Name == "plain"), cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var result in new[] { sync, async })
+        {
+            Assert.False(result.Succeeded);
+            Assert.True(result.IsUsageError);
+            Assert.True(result.ErrorIsVerbatim);
+            Assert.Equal("No route matches GET /orders/1.\nDid you mean: GET Order/{id}", result.Error);
+        }
+
+        Assert.False(plain.IsUsageError);
+        Assert.True(plain.ErrorIsVerbatim);
+    }
+
+    private sealed class UsageOperations
+    {
+        [AgentOperation("usage", "Throws a usage error")]
+        public string Usage() => throw new OperationUsageException("No route matches GET /orders/1.\nDid you mean: GET Order/{id}");
+
+        [AgentOperation("usage-async", "Throws a usage error asynchronously")]
+        public async Task<string> UsageAsync()
+        {
+            await Task.Yield();
+            throw new OperationUsageException("No route matches GET /orders/1.\nDid you mean: GET Order/{id}");
+        }
+
+        [AgentOperation("plain", "Throws an operation error")]
+        public string Plain() => throw new OperationException("plain failure");
+    }
     private sealed class MathOperations
     {
         [AgentOperation("add", "Adds two numbers")]

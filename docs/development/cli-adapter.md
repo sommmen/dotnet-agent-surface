@@ -66,7 +66,8 @@ instead of being silently ignored. Operation errors keep
 their newlines unless `OperationCommandLineOptions.FlattenOperationErrors` is set;
 usage errors stay single-line. `OperationCommandLineOptions.ResultRenderer` receives
 the raw object result. Exit codes: 0 success, 1 operation failure, 2 usage error,
-130 cancellation.
+130 cancellation. An operation throws `OperationUsageException` (an `OperationException`) to report bad caller
+input as a usage error: the invoker sets `OperationInvocationResult.IsUsageError`, the message stays verbatim and the CLI exits 2.
 
 Adapter flags (`--output`, alias `--format`, `--fields`, `--full`, `--headers`, `--confirm`,
 `--yes`) and host-declared global options are global before the operation name.

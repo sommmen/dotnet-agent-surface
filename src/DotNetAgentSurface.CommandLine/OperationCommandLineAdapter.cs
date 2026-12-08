@@ -398,7 +398,7 @@ public sealed class OperationCommandLineAdapter
             var error = invocation.ErrorIsVerbatim && !string.IsNullOrWhiteSpace(invocation.Error)
                 ? invocation.Error!
                 : FormatOperationError(invocation.Error);
-            return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : 1);
+            return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : invocation.IsUsageError ? 2 : 1);
         }
 
         if (operation.IsIdempotent && invocation.Value is OperationNoOp noOp)

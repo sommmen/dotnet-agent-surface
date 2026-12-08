@@ -440,12 +440,21 @@ public sealed record OperationInvocationResult(bool Succeeded, bool IsCancelled,
     /// </summary>
     public bool ErrorIsVerbatim { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the failure came from an <see cref="OperationUsageException"/>: the caller's input was
+    /// wrong, which the CLI reports with exit code 2 instead of 1. <see cref="ErrorIsVerbatim"/> is also set.
+    /// </summary>
+    public bool IsUsageError { get; init; }
+
     public static OperationInvocationResult Success(object? value) => new(true, false, value, null);
 
     public static OperationInvocationResult Failure(string error) => new(false, false, null, error);
 
     /// <summary>Creates a failure whose <paramref name="error"/> adapters must surface unmodified.</summary>
     public static OperationInvocationResult VerbatimFailure(string error) => new(false, false, null, error) { ErrorIsVerbatim = true };
+
+    /// <summary>Creates a verbatim failure that adapters report as a usage error (see <see cref="IsUsageError"/>).</summary>
+    public static OperationInvocationResult UsageFailure(string error) => new(false, false, null, error) { ErrorIsVerbatim = true, IsUsageError = true };
 
     public static OperationInvocationResult Cancelled() => new(false, true, null, "Operation was cancelled.");
 }

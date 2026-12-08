@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DotNetAgentSurface.AspNetCore.Tests.Unit;
@@ -155,6 +156,84 @@ public sealed class HttpCommandsTests
         Assert.Equal(1, counter.Posts);
     }
 
+    [Fact]
+    public async Task A_required_body_that_is_missing_is_a_usage_error_that_sends_nothing()
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app);
+
+        var missing = await RunAsync(app, catalog, "post", "httpcmd/items", "--confirm");
+        var jsonNull = await RunAsync(app, catalog, "post", "httpcmd/items", "--body", "null", "--confirm");
+        var sent = await RunAsync(app, catalog, "post", "httpcmd/items", "--body", "{\"name\":\"x\"}", "--confirm");
+
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("POST httpcmd/items requires a request body (RouteIndexItem); pass --body @file.json. See `route post httpcmd/items`.", missing.Error);
+        Assert.Equal(2, jsonNull.ExitCode);
+        Assert.Equal(0, sent.ExitCode);
+        Assert.Equal(1, counter.Posts);
+    }
+
+    [Fact]
+    public async Task The_body_hint_names_the_route_command_with_its_category()
+    {
+        await using var app = CreateApp();
+        var catalog = CreateCatalog(app, options => options.Category = "http");
+
+        var missing = await RunAsync(app, catalog, "http", "post", "httpcmd/items", "--confirm");
+
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("See `http route post httpcmd/items`.", missing.Error);
+    }
+
+    [Fact]
+    public async Task A_body_for_a_route_that_takes_none_is_a_usage_error_that_sends_nothing()
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app);
+        var path = $"httpcmd/items/{Guid.NewGuid()}/cancel";
+
+        var withBody = await RunAsync(app, catalog, "post", path, "--body", "{}", "--confirm");
+        Assert.Equal(0, counter.Hits("cancel"));
+        var without = await RunAsync(app, catalog, "post", path, "--confirm");
+
+        Assert.Equal(2, withBody.ExitCode);
+        Assert.Contains("POST httpcmd/items/{id}/cancel does not take a request body; drop --body. See `route post httpcmd/items/{id}/cancel`.", withBody.Error);
+        Assert.Equal(1, counter.Hits("cancel"));
+        Assert.Equal(0, without.ExitCode);
+    }
+
+    [Fact]
+    public async Task An_optional_body_is_sent_with_or_without_the_flag()
+    {
+        var counter = new HttpCallCounter();
+        await using var app = CreateApp(counter);
+        var catalog = CreateCatalog(app);
+
+        var without = await RunAsync(app, catalog, "post", "httpcmd/optional", "--confirm");
+        var with = await RunAsync(app, catalog, "post", "httpcmd/optional", "--body", "{\"name\":\"z\"}", "--confirm");
+
+        Assert.Equal(0, without.ExitCode);
+        Assert.Equal(0, with.ExitCode);
+        Assert.Equal(2, counter.Hits("optional"));
+    }
+
+    [Fact]
+    public async Task Route_shows_whether_the_body_is_required()
+    {
+        await using var app = CreateApp();
+        var catalog = CreateCatalog(app);
+
+        foreach (var (path, expected) in new[] { ("httpcmd/items", true), ($"httpcmd/items/{Guid.NewGuid()}/cancel", false), ("httpcmd/optional", false) })
+        {
+            var result = await RunAsync(app, catalog, "route", "post", path, "--output", "json");
+
+            Assert.Equal(0, result.ExitCode);
+            using var document = JsonDocument.Parse(result.Output);
+            Assert.Equal(expected, document.RootElement.GetProperty("BodyRequired").GetBoolean());
+        }
+    }
     [Fact]
     public async Task Delete_is_dangerous_and_needs_confirm_and_yes()
     {
@@ -505,6 +584,20 @@ public sealed class HttpCommandsController(HttpCallCounter counter) : Controller
 
     [HttpPut("items/{id:guid}")]
     public IActionResult Replace(Guid id, [FromBody] RouteIndexItem item) => Ok(item);
+
+    [HttpPost("items/{id:guid}/cancel")]
+    public IActionResult Cancel(Guid id)
+    {
+        counter.Hit("cancel");
+        return Ok(new { id });
+    }
+
+    [HttpPost("optional")]
+    public IActionResult Optional([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RouteIndexItem? item)
+    {
+        counter.Hit("optional");
+        return Ok(item);
+    }
 
     [HttpDelete("items/{id:guid}")]
     public IActionResult Remove(Guid id)

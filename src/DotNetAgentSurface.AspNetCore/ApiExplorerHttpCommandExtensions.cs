@@ -93,7 +93,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         };
         if (hasBody)
         {
-            inputs.Add(new EmittedInput("body", typeof(JsonElement?), true, null, "Request body as JSON; use @file.json or - to read it from a file or standard input."));
+            inputs.Add(new EmittedInput("body", typeof(JsonElement?), true, null, $"JSON request body (inline, @file or - for stdin); required when the matched route takes a body; see `{commands.Path("route")} <method> <path>`."));
         }
 
         inputs.AddRange(shortcuts.Select(static shortcut => new EmittedInput(shortcut.Parameter, typeof(string), true, null, $"Query string value sent as '{shortcut.Key}'.")));
@@ -123,7 +123,7 @@ public static partial class ApiExplorerHttpCommandExtensions
                 body = Encoding.UTF8.GetBytes(json.GetRawText());
             }
 
-            return SendAsync(verb, arguments[0] as string, query, body, context, index.Value, target, shaping, cancellationToken);
+            return SendAsync(verb, arguments[0] as string, query, body, context, index.Value, target, shaping, commands, cancellationToken);
         });
 
         var name = commands.Name(verb.ToLowerInvariant());
@@ -148,6 +148,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         ApiRouteIndex index,
         PipelineEndpointTarget target,
         AspNetCoreApiExplorerOptions shaping,
+        CommandNames commands,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(rawPath))
@@ -157,6 +158,7 @@ public static partial class ApiExplorerHttpCommandExtensions
 
         var (path, rawQuery) = ApiRoutePath.Split(rawPath.Trim());
         var match = index.Match(verb, path) ?? throw NoRoute(index, verb, path);
+        EnforceBody(match.Route, body is not null, commands);
 
         var query = new QueryBuilder();
         foreach (var (key, values) in QueryHelpers.ParseQuery(rawQuery))
@@ -179,6 +181,26 @@ public static partial class ApiExplorerHttpCommandExtensions
         };
         var response = await target.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return ApiEndpointInvocation.Shape(response, context, shaping);
+    }
+
+    private static void EnforceBody(ApiRouteInfo route, bool bodySupplied, CommandNames commands)
+    {
+        var parameter = ApiRouteIndex.FindBody(route.Description);
+        var hint = $"See `{commands.Path("route")} {route.Method.ToLowerInvariant()} {route.Template}`.";
+        if (parameter is null)
+        {
+            if (bodySupplied)
+            {
+                throw new OperationUsageException($"{route.Method} {route.Template} does not take a request body; drop --body. {hint}");
+            }
+
+            return;
+        }
+
+        if (!bodySupplied && ApiRouteIndex.IsBodyRequired(parameter))
+        {
+            throw new OperationUsageException($"{route.Method} {route.Template} requires a request body ({OperationTypeNames.Format(parameter.Type ?? typeof(JsonElement))}); pass --body @file.json. {hint}");
+        }
     }
 
     private static void AddRouteCommands(OperationCatalogBuilder builder, ApiExplorerHttpCommandOptions options, Lazy<ApiRouteIndex> index, CommandNames commands)
@@ -291,6 +313,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         string? Summary,
         IReadOnlyList<ApiRouteParameter> Parameters,
         string? BodyType,
+        bool BodyRequired,
         JsonElement? BodySchema,
         string Example)
     {
@@ -315,7 +338,7 @@ public static partial class ApiExplorerHttpCommandExtensions
                 example.Append(" --yes");
             }
 
-            return new RouteView(route.Method, route.Template, route.ConstrainedTemplate, route.SafetyLevel.ToString(), route.Summary, details.Parameters, details.BodyType, details.BodySchema, example.ToString());
+            return new RouteView(route.Method, route.Template, route.ConstrainedTemplate, route.SafetyLevel.ToString(), route.Summary, details.Parameters, details.BodyType, details.BodyRequired, details.BodySchema, example.ToString());
         }
     }
 }

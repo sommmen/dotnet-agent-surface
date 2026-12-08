@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DotNetAgentSurface.Core;
 
 namespace DotNetAgentSurface.CommandLine;
@@ -519,12 +520,18 @@ public sealed class OperationCommandLineAdapter
         return name.Length > 0;
     }
 
+    private static readonly char[] FieldSeparators = [',', ' ', '\t'];
+    private static readonly Regex FieldListToken = new(@"^[A-Za-z_][\w.]*(,[A-Za-z_][\w.]*)*$", RegexOptions.CultureInvariant);
+
     private static bool IsValueTakingBuiltin(string key) => key is "output" or "format" or "fields";
 
     private static bool IsBooleanBuiltin(string key) => key is "full" or "headers" or "confirm" or "yes";
 
-    /// <summary>Applies a global flag; <paramref name="index"/> is advanced past a consumed value. Returns false when the flag is not global.</summary>
-    private bool TryApplyGlobal(string name, string? inlineValue, string[] args, ref int index, GlobalState state)
+    /// <summary>
+    /// Applies a global flag; <paramref name="index"/> is advanced past a consumed value. Returns false when the flag is not global.
+    /// With <paramref name="consumeFieldTokens"/>, <c>--fields</c> also takes the following field-list-looking tokens (an unquoted PowerShell list).
+    /// </summary>
+    private bool TryApplyGlobal(string name, string? inlineValue, string[] args, ref int index, GlobalState state, bool consumeFieldTokens = false)
     {
         var key = OperationNaming.ToMatchKey(name);
         var display = "--" + name;
@@ -551,18 +558,19 @@ public sealed class OperationCommandLineAdapter
         if (key == "fields")
         {
             var value = RequireValue(display, inlineValue, args, ref index);
-            if (state.Fields is not null)
-            {
-                throw new CommandLineUsageException("Specify --fields at most once.");
-            }
-
             if (string.IsNullOrWhiteSpace(value))
             {
                 throw new CommandLineUsageException("The --fields flag requires a comma-separated list of field names.");
             }
 
-            var fields = value
-                .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+            var values = new List<string> { value };
+            while (consumeFieldTokens && inlineValue is null && index + 1 < args.Length && FieldListToken.IsMatch(args[index + 1]))
+            {
+                values.Add(args[++index]);
+            }
+
+            var fields = values
+                .SelectMany(static text => text.Split(FieldSeparators, StringSplitOptions.RemoveEmptyEntries))
                 .Select(static field => field.Trim())
                 .Where(static field => field.Length > 0)
                 .ToArray();
@@ -571,7 +579,7 @@ public sealed class OperationCommandLineAdapter
                 throw new CommandLineUsageException("The --fields flag requires at least one field name.");
             }
 
-            state.Fields = fields;
+            state.Fields = [.. (state.Fields ?? []).Concat(fields).Distinct(StringComparer.Ordinal)];
             return true;
         }
 
@@ -743,7 +751,9 @@ public sealed class OperationCommandLineAdapter
                 continue;
             }
 
-            if (isLong && TryApplyGlobal(name, inlineValue, arguments, ref index, state))
+            var positionalsFilled = positionals.All(positional =>
+                !CommandLineValueConverter.TryGetCollectionElementType(positional.ParameterType, out _) && inputs.ContainsKey(positional.Name));
+            if (isLong && TryApplyGlobal(name, inlineValue, arguments, ref index, state, positionalsFilled))
             {
                 continue;
             }

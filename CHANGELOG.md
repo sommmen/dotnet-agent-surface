@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Changed (nested output projection)
+
+- `--full` now keeps every column of every list item at every depth, not just untruncated strings. `--fields` addresses nested lists: `items.id,items.name` matches a list by the suffix of its property path (`Body.items`), several lists can be addressed at once, and plain names apply to the primary list (the top-level list, otherwise the shallowest list of objects). Object results without any list select top-level properties. Unknown fields and unknown collection paths still exit 2. Previously an ASP.NET Core result such as `{ StatusCode, Body: { items, totalCount } }` was always trimmed to 4 columns per item with no way to widen it.
+
 ### Breaking changes (skill schemas and MCP tool names for same-named operations)
 
 - Skill `generate` and `check` no longer throw `An item with the same key has already been added` when two categories contain an operation with the same name (for example `api country get` and `api order get`). `references/schemas.json` is keyed by the full command path (`api country get`) instead of the bare name, and the unsharded command index and `commands.md` headings show the full command path. **Migration:** regenerate committed skills; consumers of `schemas.json` look schemas up by command path.

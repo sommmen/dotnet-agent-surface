@@ -728,8 +728,8 @@ public sealed class AgentSurfaceApplication
         var globals = new List<SkillGlobalOption>
         {
             new("--output <toon|json>", "Output format for object results (alias `--format`). String results are written verbatim; a host may use the format to render them."),
-            new("--fields <name,...>", "Select fields of list results (exit 2 for operations that return text)."),
-            new("--full", "Do not truncate long values in object results (exit 2 for operations that return text)."),
+            new("--fields <name,...>", "Select fields of list results; use items.id to address a nested list by its path (exit 2 for operations that return text)."),
+            new("--full", "Keep every list column at every depth and do not truncate long values in object results (exit 2 for operations that return text)."),
             new("--confirm", "Confirm an operation that requires confirmation."),
             new("--yes", "With `--confirm`, also confirm a dangerous operation."),
         };

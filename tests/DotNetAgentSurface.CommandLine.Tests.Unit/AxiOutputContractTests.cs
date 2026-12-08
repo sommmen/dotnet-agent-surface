@@ -85,6 +85,112 @@ public sealed class AxiOutputContractTests
         Assert.Equal("[]", result.Output);
     }
 
+    [Fact]
+    public async Task Nested_list_items_are_trimmed_to_default_columns()
+    {
+        var items = await RunNestedItems(["nested", "--output", "json"]);
+
+        Assert.All(items, item => Assert.Equal(4, item!.AsObject().Count));
+    }
+
+    [Fact]
+    public async Task Full_keeps_every_column_of_nested_list_items()
+    {
+        var items = await RunNestedItems(["nested", "--output", "json", "--full"]);
+
+        Assert.All(items, item => Assert.Equal(6, item!.AsObject().Count));
+    }
+
+    [Fact]
+    public async Task Full_keeps_every_column_of_top_level_list_items()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["list", "--output", "json", "--full"], TestContext.Current.CancellationToken);
+
+        var firstItem = JsonNode.Parse(result.Output)!["items"]![0]!.AsObject();
+        Assert.Equal("ignored", firstItem["ignored"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("items.id,items.name")]
+    [InlineData("Body.items.id,Body.items.name")]
+    [InlineData("id,name")]
+    public async Task Fields_select_columns_of_nested_list(string fields)
+    {
+        var result = await CreateAdapter().ExecuteAsync(["nested", "--output", "json", "--fields", fields], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(200, output["StatusCode"]!.GetValue<int>());
+        Assert.Equal(2, output["Body"]!["totalCount"]!.GetValue<int>());
+        var items = output["Body"]!["items"]!.AsArray();
+        Assert.All(items, item => Assert.Equal(["id", "name"], item!.AsObject().Select(static property => property.Key)));
+    }
+
+    [Fact]
+    public async Task Fields_keep_requested_order_and_combine_with_full()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["nested", "--output", "json", "--full", "--fields", "items.name,items.id"], TestContext.Current.CancellationToken);
+
+        var items = JsonNode.Parse(result.Output)!["Body"]!["items"]!.AsArray();
+        Assert.All(items, item => Assert.Equal(["name", "id"], item!.AsObject().Select(static property => property.Key)));
+    }
+
+    [Fact]
+    public async Task Fields_can_address_several_collections()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["two-lists", "--output", "json", "--fields", "first.id,second.label"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(["id"], output["first"]![0]!.AsObject().Select(static property => property.Key));
+        Assert.Equal(["label"], output["second"]![0]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Unknown_field_in_nested_list_returns_usage_error()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["nested", "--fields", "items.missing"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("Unknown output field(s): missing", result.Error);
+    }
+
+    [Fact]
+    public async Task Unknown_collection_path_returns_usage_error_naming_the_path()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["nested", "--fields", "nope.id"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("nope", result.Error);
+        Assert.Contains("Body.items", result.Error);
+    }
+
+    [Fact]
+    public async Task Fields_select_top_level_properties_of_object_without_lists()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["person", "--output", "json", "--fields", "name"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["name"], JsonNode.Parse(result.Output)!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Unknown_field_on_object_without_lists_returns_usage_error()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["person", "--fields", "missing"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("Unknown output field(s): missing", result.Error);
+    }
+
+    private static async Task<JsonArray> RunNestedItems(string[] args)
+    {
+        var result = await CreateAdapter().ExecuteAsync(args, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        return JsonNode.Parse(result.Output)!["Body"]!["items"]!.AsArray();
+    }
+
     private static OperationCommandLineAdapter CreateAdapter()
     {
         var operations = new OutputOperations();
@@ -106,6 +212,31 @@ public sealed class AxiOutputContractTests
 
         [AgentOperation("long", "Returns long text")]
         public object Long() => new { text = new string('x', 1001) };
+
+        [AgentOperation("nested", "Returns an endpoint-style response")]
+        public object Nested() => new
+        {
+            StatusCode = 200,
+            Body = new
+            {
+                items = new[]
+                {
+                    new { id = 1, name = "a", code = "A", country = "NL", createdAt = "2026-01-01", isActive = true },
+                    new { id = 2, name = "b", code = "B", country = "DE", createdAt = "2026-01-02", isActive = false },
+                },
+                totalCount = 2,
+            },
+        };
+
+        [AgentOperation("two-lists", "Returns two lists")]
+        public object TwoLists() => new
+        {
+            first = new[] { new { id = 1, name = "a" } },
+            second = new[] { new { label = "x", other = 1 } },
+        };
+
+        [AgentOperation("person", "Returns an object without lists")]
+        public object Person() => new { name = "ann", age = 30 };
 
         [AgentOperation("empty", "Returns no objects")]
         public object[] Empty() => [];

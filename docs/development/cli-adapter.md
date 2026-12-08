@@ -51,7 +51,9 @@ did-you-mean suggestions.
 A `string` result is written verbatim: never JSON-quoted, projected or truncated.
 `--output` and `--format` also reach the operation: the requested `json` or `toon` is available as
 `IOperationContext.OutputFormat` (`null` when the flag is absent), so an operation that renders its
-own text can honour it. `--fields` and `--full` shape object results only; combined with an operation
+own text can honour it. `--fields` and `--full` shape object results only (`--full` keeps every
+list column and untruncated strings at every depth; `--fields` takes plain names for the primary
+list or dotted paths such as `items.id` for nested lists, see [CLI usage](../cli-usage.md)); combined with an operation
 that returns a string they exit 2 with `--fields is not supported for this operation's text output`
 instead of being silently ignored. Operation errors keep
 their newlines unless `OperationCommandLineOptions.FlattenOperationErrors` is set;

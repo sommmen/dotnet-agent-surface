@@ -48,7 +48,15 @@ public sealed record ApiRouteParameter(string Name, string Source, string Type, 
 /// <param name="Parameters">Path, query and header parameters, then the body.</param>
 /// <param name="BodyType">The friendly type name of the request body, or <see langword="null"/> when there is none.</param>
 /// <param name="BodySchema">The JSON schema of the request body type, or <see langword="null"/> when there is no body.</param>
-public sealed record ApiRouteDetails(ApiRouteInfo Route, IReadOnlyList<ApiRouteParameter> Parameters, string? BodyType, JsonElement? BodySchema);
+public sealed record ApiRouteDetails(ApiRouteInfo Route, IReadOnlyList<ApiRouteParameter> Parameters, string? BodyType, JsonElement? BodySchema)
+{
+    /// <summary>
+    /// Gets whether a request must carry a body: the route has a body parameter that is required (a non-nullable
+    /// <c>[FromBody]</c> model or <c>[Required]</c>) and does not allow an empty body
+    /// (<c>[FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)]</c>). <see langword="false"/> when the body is optional or there is none.
+    /// </summary>
+    public bool BodyRequired { get; init; }
+}
 
 /// <summary>
 /// Indexes the routes API Explorer reports so a request path can be matched, near misses suggested and a route described,
@@ -197,6 +205,7 @@ public sealed class ApiRouteIndex
         var parameters = new List<(ApiRouteParameter Parameter, int Order)>();
         Type? bodyType = null;
         var hasBody = false;
+        var bodyRequired = false;
         foreach (var group in route.Description.ParameterDescriptions.Where(static parameter => !string.IsNullOrWhiteSpace(parameter.Name)).GroupBy(static parameter => parameter.Name, StringComparer.OrdinalIgnoreCase))
         {
             var members = group.Select(parameter => (Parameter: parameter, Source: SourceName(parameter))).Where(static member => member.Source is not null).ToArray();
@@ -210,7 +219,8 @@ public sealed class ApiRouteIndex
                 var body = members.First(static member => member.Source == "body").Parameter;
                 hasBody = true;
                 bodyType = body.Type ?? typeof(JsonElement);
-                parameters.Add((new ApiRouteParameter("body", "body", OperationTypeNames.Format(bodyType), body.IsRequired), 3));
+                bodyRequired = IsBodyRequired(body);
+                parameters.Add((new ApiRouteParameter("body", "body", OperationTypeNames.Format(bodyType), bodyRequired), 3));
                 continue;
             }
 
@@ -232,8 +242,18 @@ public sealed class ApiRouteIndex
             route,
             [.. parameters.OrderBy(static entry => entry.Order).Select(static entry => entry.Parameter)],
             hasBody ? OperationTypeNames.Format(bodyType!) : null,
-            schema);
+            schema)
+        {
+            BodyRequired = bodyRequired,
+        };
     }
+
+    internal static ApiParameterDescription? FindBody(ApiDescription description)
+        => description.ParameterDescriptions.FirstOrDefault(static parameter => !string.IsNullOrWhiteSpace(parameter.Name) && SourceName(parameter) == "body");
+
+    internal static bool IsBodyRequired(ApiParameterDescription body)
+        => body.ParameterDescriptor?.BindingInfo?.EmptyBodyBehavior != EmptyBodyBehavior.Allow
+            && (body.IsRequired || body.ModelMetadata?.IsRequired == true);
 
     private static string? SourceName(ApiParameterDescription parameter)
     {

@@ -59,6 +59,13 @@ public sealed class ApiExplorerHttpCommandOptions
     /// <summary>Gets or sets a callback that renames a command. It receives the default name (<c>get</c>, <c>post</c>, <c>routes</c>, <c>route</c>, ...).</summary>
     public Func<string, string>? CommandName { get; set; }
 
+    /// <summary>
+    /// Gets or sets the example shown in the <c>--path</c> help of the verb commands, after "for example". Set it to a path
+    /// that is real for your API, for example <c>country/3fa85f64-5717-4562-b3fc-2c963f66afa6</c>. Defaults to
+    /// <c>order/{id} (with a concrete id) or /order?itemsPerPage=5</c>.
+    /// </summary>
+    public string PathExample { get; set; } = "order/{id} (with a concrete id) or /order?itemsPerPage=5";
+
     internal AspNetCoreApiExplorerOptions ToShapingOptions() => new()
     {
         Invocation = AspNetCoreInvocationMode.Pipeline,

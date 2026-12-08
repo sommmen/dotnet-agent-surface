@@ -88,7 +88,7 @@ public static partial class ApiExplorerHttpCommandExtensions
         var hasBody = verb is "POST" or "PUT" or "PATCH";
         var inputs = new List<EmittedInput>
         {
-            new("path", typeof(string), false, null, "Request path, for example order/123 or /order?itemsPerPage=5; matched case-insensitively against the API routes."),
+            new("path", typeof(string), false, null, $"Request path, for example {options.PathExample}; matched case-insensitively against the API routes."),
             new("query", typeof(string[]), true, null, "Query string entry as key=value; repeat the flag for more. Values are URL-encoded for you."),
         };
         if (hasBody)

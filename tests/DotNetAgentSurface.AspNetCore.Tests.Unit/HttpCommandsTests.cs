@@ -83,6 +83,20 @@ public sealed class HttpCommandsTests
     }
 
     [Fact]
+    public async Task Path_help_uses_a_neutral_example_by_default_and_the_configured_one_when_set()
+    {
+        await using var app = CreateApp();
+
+        var neutral = await RunAsync(app, CreateCatalog(app), "get", "--help");
+        var custom = await RunAsync(app, CreateCatalog(app, options => options.PathExample = "country/3fa85f64-5717-4562-b3fc-2c963f66afa6"), "get", "--help");
+
+        Assert.Contains("for example order/{id} (with a concrete id) or /order?itemsPerPage=5; matched case-insensitively", neutral.Output);
+        Assert.DoesNotContain("order/123", neutral.Output);
+        Assert.Contains("for example country/3fa85f64-5717-4562-b3fc-2c963f66afa6; matched case-insensitively", custom.Output);
+        Assert.DoesNotContain("order/{id}", custom.Output);
+    }
+
+    [Fact]
     public async Task Get_sends_the_concrete_path_with_any_case_slash_and_the_path_flag()
     {
         await using var app = CreateApp();

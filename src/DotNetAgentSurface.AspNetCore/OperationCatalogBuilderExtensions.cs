@@ -1,18 +1,15 @@
-using System.Linq.Expressions;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using DotNetAgentSurface.Core;
-using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
-using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 [assembly: InternalsVisibleTo("DotNetAgentSurface.AspNetCore.Tests.Unit")]
 
@@ -35,29 +32,84 @@ public static class OperationCatalogBuilderExtensions
         IEnumerable<EndpointDataSource> endpointDataSources,
         IServiceProvider applicationServices)
     {
-        if (builder is null)
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(apiExplorer);
+        ArgumentNullException.ThrowIfNull(endpointDataSources);
+        ArgumentNullException.ThrowIfNull(applicationServices);
+
+        return builder.AddFromApiExplorerCore(apiExplorer, endpointDataSources, applicationServices, null, null);
+    }
+
+    /// <summary>
+    /// Discovers the API Explorer descriptions of a configured, unstarted <paramref name="app"/> and registers one operation
+    /// per description. Call it after the application's pipeline and routes are configured (for example after
+    /// <c>MapControllers</c>). With <see cref="AspNetCoreInvocationMode.Pipeline"/> requests run through the application's
+    /// full middleware pipeline, which is built once on first invocation; the host is never started.
+    /// </summary>
+    /// <param name="builder">The catalog builder.</param>
+    /// <param name="app">The application; it must implement <see cref="IApplicationBuilder"/>, as <c>WebApplication</c> does.</param>
+    /// <param name="configure">Optional options callback.</param>
+    public static OperationCatalogBuilder AddFromApiExplorer(
+        this OperationCatalogBuilder builder,
+        IHost app,
+        Action<AspNetCoreApiExplorerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(app);
+
+        var options = new AspNetCoreApiExplorerOptions();
+        configure?.Invoke(options);
+        return builder.AddFromApiExplorer(app, options);
+    }
+
+    internal static OperationCatalogBuilder AddFromApiExplorer(this OperationCatalogBuilder builder, IHost app, AspNetCoreApiExplorerOptions options)
+    {
+        if (app is not IApplicationBuilder application)
         {
-            throw new ArgumentNullException(nameof(builder));
+            throw new ArgumentException($"The host must implement {nameof(IApplicationBuilder)} (for example a WebApplication).", nameof(app));
         }
 
-        if (apiExplorer is null)
-        {
-            throw new ArgumentNullException(nameof(apiExplorer));
-        }
+        var services = app.Services;
+        var dataSources = app is IEndpointRouteBuilder routes
+            ? routes.DataSources
+            : services.GetServices<EndpointDataSource>();
+        var pipeline = new Lazy<RequestDelegate>(() => AspNetCorePipeline.Build(application), LazyThreadSafetyMode.ExecutionAndPublication);
+        return builder.AddFromApiExplorerCore(
+            services.GetRequiredService<IApiDescriptionGroupCollectionProvider>(),
+            dataSources,
+            services,
+            options,
+            pipeline);
+    }
 
-        if (endpointDataSources is null)
-        {
-            throw new ArgumentNullException(nameof(endpointDataSources));
-        }
+    internal static OperationCatalogBuilder AddFromApiExplorer(
+        this OperationCatalogBuilder builder,
+        IApiDescriptionGroupCollectionProvider apiExplorer,
+        IEnumerable<EndpointDataSource> endpointDataSources,
+        IServiceProvider applicationServices,
+        AspNetCoreApiExplorerOptions? options)
+        => builder.AddFromApiExplorerCore(apiExplorer, endpointDataSources, applicationServices, options, null);
 
-        if (applicationServices is null)
+    private static OperationCatalogBuilder AddFromApiExplorerCore(
+        this OperationCatalogBuilder builder,
+        IApiDescriptionGroupCollectionProvider apiExplorer,
+        IEnumerable<EndpointDataSource> endpointDataSources,
+        IServiceProvider applicationServices,
+        AspNetCoreApiExplorerOptions? options,
+        Lazy<RequestDelegate>? pipeline)
+    {
+        var shaped = options is not null;
+        var settings = options ?? new AspNetCoreApiExplorerOptions { FailOnErrorStatus = false };
+        var usePipeline = settings.Invocation == AspNetCoreInvocationMode.Pipeline;
+        if (usePipeline && pipeline is null)
         {
-            throw new ArgumentNullException(nameof(applicationServices));
+            throw new InvalidOperationException("Pipeline invocation requires the application; use the IHost overload.");
         }
 
         var endpoints = endpointDataSources.SelectMany(static source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var discoveredEndpoints = new HashSet<RouteEndpoint>();
+        var registrations = new List<(ApiDescription Description, RouteEndpoint? Endpoint, IReadOnlyList<object> Metadata)>();
 
         foreach (var description in apiExplorer.ApiDescriptionGroups.Items.SelectMany(static group => group.Items)
                      .OrderBy(static description => description.HttpMethod, StringComparer.Ordinal)
@@ -69,26 +121,17 @@ public static class OperationCatalogBuilderExtensions
             }
 
             var endpoint = FindEndpoint(description, endpoints);
-            if (endpoint is null)
+            if (endpoint is null && !usePipeline)
             {
                 continue;
             }
 
-            discoveredEndpoints.Add(endpoint);
-            var name = CreateUniqueName(description.HttpMethod, description.RelativePath, names);
-            var metadata = description.ActionDescriptor.EndpointMetadata.Concat(endpoint.Metadata).ToArray();
-            var invocation = new ApiEndpointInvocation(endpoint, description.HttpMethod, applicationServices);
-            var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
-            builder.Add(name,
-                invocation.CreateDelegate(description.ParameterDescriptions),
-                options =>
-                {
-                    options.DocumentationMethod = handler;
-                    options.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
-                    options.Category = "aspnetcore";
-                    options.PolicyMetadata.AddRange(metadata);
-                    options.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
-                });
+            if (endpoint is not null)
+            {
+                discoveredEndpoints.Add(endpoint);
+            }
+
+            registrations.Add((description, endpoint, description.ActionDescriptor.EndpointMetadata.Concat(endpoint?.Metadata ?? []).ToArray()));
         }
 
         // Minimal API descriptions are populated when the host starts. The in-process CLI deliberately
@@ -97,38 +140,106 @@ public static class OperationCatalogBuilderExtensions
         foreach (var endpoint in endpoints.Where(endpoint => !discoveredEndpoints.Contains(endpoint) && !endpoint.RoutePattern.Parameters.Any()))
         {
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
-            if (methods is null)
+            var path = endpoint.RoutePattern.RawText?.Trim('/');
+            if (methods is null || string.IsNullOrWhiteSpace(path))
             {
                 continue;
             }
 
             foreach (var httpMethod in methods.Where(static method => !string.Equals(method, "OPTIONS", StringComparison.OrdinalIgnoreCase)))
             {
-                var path = endpoint.RoutePattern.RawText?.Trim('/');
-                if (string.IsNullOrWhiteSpace(path))
+                var action = endpoint.Metadata.GetMetadata<ActionDescriptor>() ?? new ActionDescriptor { DisplayName = endpoint.DisplayName };
+                if (action.EndpointMetadata is null || action.EndpointMetadata.Count == 0)
                 {
-                    continue;
+                    action.EndpointMetadata = endpoint.Metadata.ToList();
                 }
 
-                var invocation = new ApiEndpointInvocation(endpoint, httpMethod, applicationServices);
-                var handler = ResolveHandlerMethod(endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), endpoint);
-                builder.Add(CreateUniqueName(httpMethod, path, names),
-                    invocation.CreateDelegate([]), options =>
-                    {
-                        options.DocumentationMethod = handler;
-                        options.FallbackDescription = $"Invokes ASP.NET Core {httpMethod} /{path}.";
-                        options.Category = "aspnetcore";
-                        options.PolicyMetadata.AddRange(endpoint.Metadata);
-                        options.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
-                    });
+                var description = new ApiDescription { HttpMethod = httpMethod, RelativePath = path, ActionDescriptor = action };
+                registrations.Add((description, endpoint, endpoint.Metadata.ToArray()));
             }
+        }
+
+        var categoryNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (description, endpoint, metadata) in registrations)
+        {
+            if (settings.Include?.Invoke(description) == false)
+            {
+                continue;
+            }
+
+            var category = settings.Category?.Invoke(description) ?? "aspnetcore";
+            if (!categoryNames.TryGetValue(category, out var namesInCategory))
+            {
+                namesInCategory = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                categoryNames[category] = namesInCategory;
+            }
+
+            ApiEndpointTarget target = usePipeline
+                ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
+                : new DirectEndpointTarget(endpoint!, applicationServices, settings);
+            var invocation = new ApiEndpointInvocation(target, description.HttpMethod!, description.RelativePath!, $"{description.HttpMethod} /{description.RelativePath}", shaped ? settings : null);
+            Delegate implementation;
+            try
+            {
+                implementation = invocation.CreateDelegate(description.ParameterDescriptions, typed: shaped);
+            }
+            catch (InvalidOperationException exception)
+            {
+                settings.OnSkipped?.Invoke(description, exception.Message);
+                continue;
+            }
+
+            var name = settings.Name is { } nameFactory
+                ? MakeUnique(nameFactory(description), "-", namesInCategory)
+                : MakeUnique(CreateDefaultName(description.HttpMethod!, description.RelativePath!), "_", names);
+            var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
+            var safety = shaped ? (settings.SafetyLevel ?? DefaultSafetyLevel)(description) : AgentSafetyLevel.Safe;
+            builder.Add(name,
+                implementation,
+                registration =>
+                {
+                    registration.DocumentationMethod = handler;
+                    registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
+                    registration.Category = category;
+                    registration.PolicyMetadata.AddRange(metadata);
+                    if (settings.UseEndpointAuthorizationPolicy)
+                    {
+                        registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                    }
+
+                    if (shaped)
+                    {
+                        ApplyVerbSemantics(registration, description.HttpMethod!, safety);
+                    }
+                });
         }
 
         return builder;
     }
 
-    private static MethodInfo? ResolveHandlerMethod(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor? action, RouteEndpoint endpoint)
-        => (action as Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor)?.MethodInfo ?? endpoint.Metadata.GetMetadata<MethodInfo>();
+    /// <summary>The default for <see cref="AspNetCoreApiExplorerOptions.SafetyLevel"/>.</summary>
+    internal static AgentSafetyLevel DefaultSafetyLevel(ApiDescription description) => description.HttpMethod?.ToUpperInvariant() switch
+    {
+        "GET" or "HEAD" => AgentSafetyLevel.Safe,
+        "DELETE" => AgentSafetyLevel.Dangerous,
+        _ => AgentSafetyLevel.Confirm,
+    };
+
+    private static void ApplyVerbSemantics(OperationRegistrationOptions registration, string httpMethod, AgentSafetyLevel safety)
+    {
+        var method = httpMethod.ToUpperInvariant();
+        registration.SafetyLevel = safety;
+        registration.ReadOnly = method is "GET" or "HEAD";
+        registration.Destructive = method == "DELETE";
+        registration.Idempotent = method is "GET" or "HEAD" or "PUT" or "DELETE";
+        if (safety != AgentSafetyLevel.Safe)
+        {
+            registration.InvocationPolicies.Add(new DangerousOperationConfirmationPolicy());
+        }
+    }
+
+    private static MethodInfo? ResolveHandlerMethod(ActionDescriptor? action, RouteEndpoint? endpoint)
+        => (action as Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor)?.MethodInfo ?? endpoint?.Metadata.GetMetadata<MethodInfo>();
 
     private static RouteEndpoint? FindEndpoint(ApiDescription description, IEnumerable<RouteEndpoint> endpoints)
     {
@@ -138,14 +249,18 @@ public static class OperationCatalogBuilderExtensions
             endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(description.HttpMethod!, StringComparer.OrdinalIgnoreCase) == true);
     }
 
-    private static string CreateUniqueName(string method, string path, ISet<string> names)
+    private static string CreateDefaultName(string method, string path)
     {
         var stem = $"aspnet_{method}_{path}";
-        var name = new string(stem.Select(static character => char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_').ToArray()).Trim('_');
+        return new string(stem.Select(static character => char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_').ToArray()).Trim('_');
+    }
+
+    private static string MakeUnique(string name, string separator, ISet<string> names)
+    {
         if (names.Add(name)) return name;
         for (var suffix = 2; ; suffix++)
         {
-            var candidate = $"{name}_{suffix}";
+            var candidate = $"{name}{separator}{suffix}";
             if (names.Add(candidate)) return candidate;
         }
     }
@@ -153,226 +268,26 @@ public static class OperationCatalogBuilderExtensions
     private static string NormalizePath(string? path) => "/" + (path ?? string.Empty).Trim('/');
 }
 
-/// <summary>Response returned by an in-process anonymous endpoint invocation.</summary>
-public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentType, string Body);
-
-internal sealed class ApiEndpointInvocation(RouteEndpoint endpoint, string method, IServiceProvider applicationServices)
+/// <summary>Response returned by an in-process endpoint invocation.</summary>
+/// <param name="StatusCode">The HTTP status code.</param>
+/// <param name="ContentType">The response content type, when set.</param>
+/// <param name="Body">The response body as text.</param>
+public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentType, [property: JsonIgnore] string Body)
 {
-    private IReadOnlyList<InvocationInput> _inputs = [];
+    /// <summary>
+    /// Gets the parsed body when the response is JSON and the operation was registered with
+    /// <see cref="AspNetCoreApiExplorerOptions"/>; otherwise <see langword="null"/>.
+    /// </summary>
+    [JsonIgnore]
+    public JsonElement? Json { get; init; }
 
-   /// <summary>Creates a wrapper delegate that can be called from dynamically generated code to invoke this endpoint.</summary>
-    internal Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>> CreateInvocationWrapper()
-    {
-        return async (inputs, ct) => await InvokeAsync(inputs, ct);
-    }
+    /// <summary>Gets whether <see cref="StatusCode"/> is a 2xx status.</summary>
+    [JsonIgnore]
+    public bool IsSuccessStatusCode => StatusCode is >= 200 and <= 299;
 
-    /// <summary>Creates a delegate for this endpoint that accepts JsonElement parameters and returns AspNetCoreEndpointResponse.</summary>
-    internal Delegate CreateDelegate(IList<ApiParameterDescription> parameters)
-    {
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            throw new PlatformNotSupportedException(
-                $"Cannot create delegate for endpoint '{endpoint.DisplayName}': dynamic code generation is not supported in this runtime environment (e.g., Native AOT, constrained hosts). " +
-                "Ensure the application runs in an environment that supports System.Reflection.Emit.");
-        }
+    // Serialized as "Body" so renderers show JSON bodies as structure instead of an escaped string.
+    [JsonInclude]
+    [JsonPropertyName(nameof(Body))]
+    private object SerializedBody => Json is { } json ? json : Body;
+}
 
-        var inputs = parameters
-            .Where(static parameter => !string.IsNullOrWhiteSpace(parameter.Name))
-            .Select(static parameter => InvocationInput.Create(parameter))
-            .Where(static input => input is not null)
-            .Cast<InvocationInput>()
-            .ToArray();
-
-        if (inputs.Count(static input => input.Source == InvocationInputSource.Body) > 1)
-        {
-            throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}' has more than one request body parameter.");
-        }
-
-        var parameterNames = inputs.Select(static input => input.Name).ToArray();
-        if (parameterNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != parameterNames.Length)
-        {
-            throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}' has duplicate API parameter names.");
-        }
-
-        _inputs = inputs;
-        var parameterTypes = inputs
-            .Select(static _ => typeof(JsonElement?))
-            .Append(typeof(CancellationToken))
-            .ToArray();
-        var returnType = typeof(Task<AspNetCoreEndpointResponse>);
-        var delegateType = Expression.GetDelegateType([.. parameterTypes, returnType]);
-
-        var assembly = AssemblyBuilder.DefineDynamicAssembly(
-            new AssemblyName($"DotNetAgentSurface.AspNetCore.Invocation.{Guid.NewGuid():N}"),
-            AssemblyBuilderAccess.Run);
-        var module = assembly.DefineDynamicModule("Invocation");
-        var typeBuilder = module.DefineType(
-            "EndpointInvocation",
-            TypeAttributes.Public | TypeAttributes.Sealed);
-        var wrapperDelegateField = typeBuilder.DefineField(
-            "_wrapperDelegate",
-            typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>),
-            FieldAttributes.Private | FieldAttributes.InitOnly);
-        var constructor = typeBuilder.DefineConstructor(
-            MethodAttributes.Public,
-            CallingConventions.Standard,
-            [typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>)]);
-        var constructorIl = constructor.GetILGenerator();
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
-        constructorIl.Emit(OpCodes.Ldarg_0);
-        constructorIl.Emit(OpCodes.Ldarg_1);
-        constructorIl.Emit(OpCodes.Stfld, wrapperDelegateField);
-        constructorIl.Emit(OpCodes.Ret);
-
-        var methodBuilder = typeBuilder.DefineMethod(
-            "InvokeAsync",
-            MethodAttributes.Public,
-            returnType,
-            parameterTypes);
-        for (var index = 0; index < parameterNames.Length; index++)
-        {
-            methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, parameterNames[index]);
-        }
-
-        methodBuilder.DefineParameter(parameterTypes.Length, ParameterAttributes.None, "cancellationToken");
-        var il = methodBuilder.GetILGenerator();
-
-        // Load the delegate from the field
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldfld, wrapperDelegateField);
-
-        // Build the inputs array
-        il.Emit(OpCodes.Ldc_I4, inputs.Length);
-        il.Emit(OpCodes.Newarr, typeof(object));
-        for (var index = 0; index < inputs.Length; index++)
-        {
-            il.Emit(OpCodes.Dup);
-            il.Emit(OpCodes.Ldc_I4, index);
-            il.Emit(OpCodes.Ldarg, index + 1);
-            il.Emit(OpCodes.Box, typeof(JsonElement?));
-            il.Emit(OpCodes.Stelem_Ref);
-        }
-
-        // Load the cancellation token
-        il.Emit(OpCodes.Ldarg, parameterTypes.Length);
-
-        // Call the wrapper delegate's Invoke method
-        // Stack: delegate, object[], CancellationToken -> awaitable Task<AspNetCoreEndpointResponse>
-        il.Emit(OpCodes.Callvirt, typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>).GetMethod("Invoke")!);
-        il.Emit(OpCodes.Ret);
-
-        var wrapperType = typeBuilder.CreateType()!;
-        var invocationWrapper = CreateInvocationWrapper();
-        var wrapper = Activator.CreateInstance(wrapperType, invocationWrapper)!;
-        return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
-    }
-
-    /// <summary>Invokes the endpoint with the provided parameter values.</summary>
-    private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, CancellationToken cancellationToken)
-    {
-        await using var scope = applicationServices.CreateAsyncScope();
-        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-        context.Request.Method = method;
-        // RouteEndpoint.RoutePattern.RawText is the raw route template (e.g. "Development/autologin"),
-        // which is not guaranteed to have a leading '/' and would otherwise throw when assigned to PathString.
-        context.Request.Path = "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
-        context.RequestAborted = cancellationToken;
-        await using var responseBody = new MemoryStream();
-        context.Response.Body = responseBody;
-
-        var query = new QueryBuilder();
-        for (var index = 0; index < _inputs.Count; index++)
-        {
-            var value = (JsonElement?)inputs[index];
-            if (!HasValue(value))
-            {
-                continue;
-            }
-
-            var input = _inputs[index];
-            switch (input.Source)
-            {
-                case InvocationInputSource.Path:
-                    context.Request.RouteValues[input.Name] = ToRequestValue(value!.Value);
-                    break;
-                case InvocationInputSource.Query:
-                    foreach (var requestValue in ToRequestValues(value!.Value))
-                    {
-                        query.Add(input.Name, requestValue);
-                    }
-
-                    break;
-                case InvocationInputSource.Body:
-                    SetRequestBody(context, value!.Value);
-                    break;
-            }
-        }
-
-        context.Request.QueryString = query.ToQueryString();
-        await endpoint.RequestDelegate!(context).ConfigureAwait(false);
-        responseBody.Position = 0;
-        using var reader = new StreamReader(responseBody, Encoding.UTF8, leaveOpen: true);
-        return new AspNetCoreEndpointResponse(context.Response.StatusCode, context.Response.ContentType, await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false));
-    }
-
-    private static bool HasValue(JsonElement? value) => value is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined };
-
-    private static void SetRequestBody(HttpContext context, JsonElement body)
-    {
-        var bytes = Encoding.UTF8.GetBytes(body.GetRawText());
-        context.Request.ContentType = "application/json";
-        context.Request.ContentLength = bytes.Length;
-        context.Request.Body = new MemoryStream(bytes);
-        context.Features.Set<IHttpRequestBodyDetectionFeature>(new RequestBodyDetectionFeature());
-    }
-
-    private static string ToRequestValue(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString() ?? string.Empty,
-        JsonValueKind.True => bool.TrueString.ToLowerInvariant(),
-        JsonValueKind.False => bool.FalseString.ToLowerInvariant(),
-        _ => value.GetRawText()
-    };
-
-    private static IEnumerable<string> ToRequestValues(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Array)
-        {
-            return value.EnumerateArray().Select(ToRequestValue).ToArray();
-        }
-
-        return [ToRequestValue(value)];
-    }
-
-    private sealed record InvocationInput(string Name, InvocationInputSource Source)
-    {
-        public static InvocationInput? Create(ApiParameterDescription parameter)
-        {
-            if (parameter.Source == BindingSource.Path)
-            {
-                return new InvocationInput(parameter.Name, InvocationInputSource.Path);
-            }
-
-            if (parameter.Source == BindingSource.Query)
-            {
-                return new InvocationInput(parameter.Name, InvocationInputSource.Query);
-            }
-
-            return parameter.Source == BindingSource.Body
-                ? new InvocationInput("body", InvocationInputSource.Body)
-                : null;
-        }
-    }
-
-    private enum InvocationInputSource
-    {
-        Path,
-        Query,
-        Body
-    }
-
-    private sealed class RequestBodyDetectionFeature : IHttpRequestBodyDetectionFeature
-    {
-        public bool CanHaveBody => true;
-    }}

@@ -210,7 +210,7 @@ public sealed class OperationParameterDescriptor
 
     /// <summary>
     /// Gets a value indicating whether the parameter is supplied by the host (cancellation token, <see cref="IServiceProvider"/>,
-    /// <see cref="IOperationContext"/>, <see cref="IOperationProgress"/>, <see cref="System.Security.Claims.ClaimsPrincipal"/> and the MCP
+    /// <see cref="IOperationContext"/>, <see cref="OperationInvocationContext"/>, <see cref="IOperationProgress"/>, <see cref="System.Security.Claims.ClaimsPrincipal"/> and the MCP
     /// SDK request types) instead of by the caller. Ambient parameters are excluded from schemas, help and skill output.
     /// </summary>
     public bool IsAmbient { get; }

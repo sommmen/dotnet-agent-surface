@@ -1,5 +1,7 @@
 # hangfire
 
+Input schemas: [../schemas/hangfire.json](../schemas/hangfire.json), keyed by command path.
+
 ## `list-recurring-hangfire`
 
 Lists the recurring jobs currently registered in Hangfire storage.

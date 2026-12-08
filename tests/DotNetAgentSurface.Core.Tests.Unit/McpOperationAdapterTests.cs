@@ -32,6 +32,22 @@ public sealed class McpOperationAdapterTests
     }
 
     [Fact]
+    public async Task Tool_names_are_qualified_by_category_only_when_an_operation_name_is_ambiguous()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("get", "Gets a country", () => "country", options => options.Category = "api country")
+            .Add("get", "Gets an order", () => "order", options => options.Category = "api order")
+            .Add("ping", "Pings", () => "pong", options => options.Category = "api")
+            .Build();
+        var adapter = new McpOperationAdapter(catalog, new OperationInvoker(new SingleServiceProvider(new object())));
+
+        Assert.Equal(["api_country_get", "api_order_get", "ping"], adapter.GetTools().Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["api_country_get", "api_order_get", "ping"], adapter.CreateServerTools().Select(tool => tool.ProtocolTool.Name).Order(StringComparer.Ordinal));
+        var result = await adapter.InvokeAsync("api_order_get", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("order", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
     public async Task InvokeAsync_resolves_operation_by_alias()
     {
         var adapter = new McpOperationAdapter(

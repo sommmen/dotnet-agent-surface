@@ -1,0 +1,27 @@
+{
+  "Hangfire workflow tests archive-old-records-job": {
+    "type": "object",
+    "properties": {}
+  },
+  "Hangfire workflow tests damage-sync-job": {
+    "type": "object",
+    "properties": {
+      "workflowOptions": {
+        "type": "object",
+        "properties": {
+          "tillAgo": {
+            "$comment": "Represents a System.TimeSpan value.",
+            "type": "string",
+            "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+          }
+        },
+        "required": [
+          "tillAgo"
+        ]
+      }
+    },
+    "required": [
+      "workflowOptions"
+    ]
+  }
+}

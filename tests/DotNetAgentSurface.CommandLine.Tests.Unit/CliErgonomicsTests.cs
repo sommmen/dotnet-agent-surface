@@ -260,6 +260,20 @@ public sealed class CliErgonomicsTests : IDisposable
         Assert.Contains("Unknown flag '--bogus'", result.Error);
     }
 
+    [Theory]
+    [InlineData("echo", "--tokn=s3cret-value")]
+    [InlineData("echo", "--value", "v", "s3cret-value")]
+    [InlineData("--tokn=s3cret-value", "echo")]
+    [InlineData("echo", "--value", "v", "--full=s3cret-value")]
+    [InlineData("echo", "--value", "v", "--output=s3cret-value")]
+    public async Task Usage_errors_never_echo_option_values(params string[] args)
+    {
+        var result = await CreateAdapter(new Operations()).ExecuteAsync(args, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.DoesNotContain("s3cret-value", result.Error);
+    }
+
     [Fact]
     public void Configuration_values_are_read_from_global_options()
     {

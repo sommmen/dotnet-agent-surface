@@ -77,6 +77,7 @@ internal static class AmbientParameters
             || type == typeof(IServiceProvider)
             || type == typeof(ClaimsPrincipal)
             || type == typeof(IOperationContext)
+            || type == typeof(OperationInvocationContext)
             || type == typeof(IOperationProgress))
         {
             return true;

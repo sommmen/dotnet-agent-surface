@@ -345,6 +345,11 @@ public sealed class OperationInvoker
             return new OperationContext(operation, context);
         }
 
+        if (type == typeof(OperationInvocationContext))
+        {
+            return context;
+        }
+
         if (type == typeof(IOperationProgress))
         {
             return services.GetService(typeof(IOperationProgress)) ?? OperationProgress.None;

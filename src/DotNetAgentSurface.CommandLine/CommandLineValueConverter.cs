@@ -44,7 +44,7 @@ internal static class CommandLineValueConverter
                 return JsonSerializer.SerializeToElement(flag);
             }
 
-            throw new CommandLineUsageException($"'{text}' is not a valid boolean. Expected 'true' or 'false'.");
+            throw new CommandLineUsageException($"Invalid boolean value. Expected 'true' or 'false'.");
         }
 
         if (target.IsEnum)
@@ -114,7 +114,7 @@ internal static class CommandLineValueConverter
         catch (Exception exception) when (exception is ArgumentException or OverflowException)
         {
             throw new CommandLineUsageException(
-                $"'{text}' is not a valid {enumType.Name}. Valid values: {string.Join(", ", Enum.GetNames(enumType))}.");
+                $"Invalid {enumType.Name} value. Valid values: {string.Join(", ", Enum.GetNames(enumType))}.");
         }
 
         return Enum.GetUnderlyingType(enumType) == typeof(ulong)

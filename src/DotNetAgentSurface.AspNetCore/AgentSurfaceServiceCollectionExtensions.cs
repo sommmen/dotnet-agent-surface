@@ -56,6 +56,30 @@ public static class AgentSurfaceServiceCollectionExtensions
         return services.AddAgentSurfaceFromApiExplorerCore(new AgentSurfaceApiExplorerConfiguration(configure));
     }
 
+    /// <summary>
+    /// Registers Agent Surface command infrastructure for API Explorer endpoints shaped by <paramref name="configureApiExplorer"/>:
+    /// invocation mode, request hook, categories, names, safety levels, typed parameters and status handling. Use
+    /// <paramref name="configure"/> to add non-HTTP operations to the same catalog.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="AspNetCoreInvocationMode.Pipeline"/> needs the configured application, so with that mode run the catalog
+    /// through <see cref="RunAgentSurfaceCliAsync"/>, or compose it yourself with
+    /// <see cref="OperationCatalogBuilderExtensions.AddFromApiExplorer(OperationCatalogBuilder, Microsoft.Extensions.Hosting.IHost, Action{AspNetCoreApiExplorerOptions}?)"/>;
+    /// resolving <see cref="OperationCatalog"/> from the container then throws.
+    /// </remarks>
+    public static IServiceCollection AddAgentSurfaceFromApiExplorer(
+        this IServiceCollection services,
+        Action<AspNetCoreApiExplorerOptions> configureApiExplorer,
+        Action<OperationCatalogBuilder, IServiceProvider>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configureApiExplorer);
+
+        var options = new AspNetCoreApiExplorerOptions();
+        configureApiExplorer(options);
+        return services.AddAgentSurfaceFromApiExplorerCore(new AgentSurfaceApiExplorerConfiguration(configure) { Options = options });
+    }
+
     private static IServiceCollection AddAgentSurfaceFromApiExplorerCore(
         this IServiceCollection services,
         AgentSurfaceApiExplorerConfiguration configuration)
@@ -65,11 +89,18 @@ public static class AgentSurfaceServiceCollectionExtensions
         {
             var catalogBuilder = new OperationCatalogBuilder();
             configuration.Configure?.Invoke(catalogBuilder, sp);
+            if (configuration.Options is { Invocation: AspNetCoreInvocationMode.Pipeline })
+            {
+                throw new InvalidOperationException(
+                    "Pipeline invocation needs the configured application. Use RunAgentSurfaceCliAsync or OperationCatalogBuilder.AddFromApiExplorer(app, options).");
+            }
+
             return catalogBuilder
                 .AddFromApiExplorer(
                     sp.GetRequiredService<IApiDescriptionGroupCollectionProvider>(),
                     sp.GetServices<EndpointDataSource>(),
-                    sp)
+                    sp,
+                    configuration.Options)
                 .Build();
         });
         services.AddSingleton<OperationInvoker>();
@@ -95,11 +126,12 @@ public static class AgentSurfaceServiceCollectionExtensions
         var configuration = app.Services.GetRequiredService<AgentSurfaceApiExplorerConfiguration>();
         var catalogBuilder = new OperationCatalogBuilder();
         configuration.Configure?.Invoke(catalogBuilder, app.Services);
-        var catalog = catalogBuilder
-            .AddFromApiExplorer(
-                app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>(),
-                ((IEndpointRouteBuilder)app).DataSources,
-                app.Services)
+        var catalog = (configuration.Options is { } options
+                ? catalogBuilder.AddFromApiExplorer(app, options)
+                : catalogBuilder.AddFromApiExplorer(
+                    app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>(),
+                    ((IEndpointRouteBuilder)app).DataSources,
+                    app.Services))
             .Build();
         var adapter = new OperationCommandLineAdapter(
             catalog,
@@ -133,6 +165,8 @@ internal sealed class AgentSurfaceApiExplorerConfiguration
     }
 
     public Action<OperationCatalogBuilder, IServiceProvider>? Configure { get; }
+
+    public AspNetCoreApiExplorerOptions? Options { get; init; }
 }
 
 /// <summary>Exposes whether execution is currently occurring through <see cref="AgentSurfaceServiceCollectionExtensions.RunAgentSurfaceCliAsync"/>.</summary>

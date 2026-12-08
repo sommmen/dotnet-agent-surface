@@ -327,7 +327,7 @@ public sealed class OperationCommandLineAdapter
                 if (!TryApplyGlobal(flagName, inlineValue, args, ref index, state))
                 {
                     throw new CommandLineUsageException(
-                        $"Unknown flag '{token}'. Flags before the operation name must be global flags; operation flags go after the operation name.\n\n{RenderGlobalFlags()}");
+                        $"Unknown flag '{FlagOnly(token)}'. Flags before the operation name must be global flags; operation flags go after the operation name.\n\n{RenderGlobalFlags()}");
                 }
 
                 index++;
@@ -530,7 +530,7 @@ public sealed class OperationCommandLineAdapter
             {
                 "toon" => new ToonAgentOutputRenderer(),
                 "json" => new JsonAgentOutputRenderer(),
-                _ => throw new CommandLineUsageException($"Unknown --output value '{value}'. Expected 'toon' or 'json'."),
+                _ => throw new CommandLineUsageException($"Unknown --output value. Expected 'toon' or 'json'."),
             };
             state.OutputFormat = format;
             return true;
@@ -591,13 +591,20 @@ public sealed class OperationCommandLineAdapter
         return false;
     }
 
+    // Option values can carry secrets, so usage errors name the flag but never echo its inline value.
+    private static string FlagOnly(string token)
+    {
+        var separator = token.IndexOf('=');
+        return separator < 0 ? token : token.Substring(0, separator);
+    }
+
     private static bool ClaimSwitch(string display, bool alreadySet, bool enabled) =>
         alreadySet ? throw new CommandLineUsageException($"Specify {display} at most once.") : enabled;
 
     private static bool ParseSwitch(string display, string value) =>
         bool.TryParse(value, out var parsed)
             ? parsed
-            : throw new CommandLineUsageException($"'{value}' is not a valid value for {display}. Expected 'true' or 'false'.");
+            : throw new CommandLineUsageException($"Invalid value for {display}. Expected 'true' or 'false'.");
 
     private static string RequireValue(string display, string? inlineValue, string[] args, ref int index)
     {
@@ -632,7 +639,7 @@ public sealed class OperationCommandLineAdapter
             var token = arguments[index];
             if (!TrySplitFlag(token, out var name, out var inlineValue))
             {
-                throw new CommandLineUsageException($"Unexpected argument '{token}'. Supply inputs as flags: --name value or --name=value.");
+                throw new CommandLineUsageException($"Unexpected positional argument at position {index + 1}. Supply inputs as flags: --name value or --name=value.");
             }
 
             var key = OperationNaming.ToMatchKey(name);
@@ -677,7 +684,7 @@ public sealed class OperationCommandLineAdapter
 
             var validFlags = parameters.Select(static parameter => "--" + OperationNaming.ToKebabCase(parameter.Name))
                 .Concat(GlobalFlagNames());
-            throw new CommandLineUsageException($"Unknown flag '{token}' for operation '{operation.Name}'. Valid flags: {string.Join(", ", validFlags)}.");
+            throw new CommandLineUsageException($"Unknown flag '{FlagOnly(token)}' for operation '{operation.Name}'. Valid flags: {string.Join(", ", validFlags)}.");
         }
 
         foreach (var entry in collections)

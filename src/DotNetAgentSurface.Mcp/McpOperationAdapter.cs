@@ -20,6 +20,7 @@ public sealed class McpOperationAdapter
     private readonly IMcpResultRenderer _defaultRenderer;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly Func<OperationDescriptor, bool> _useStructuredContent;
+    private readonly IReadOnlyDictionary<OperationDescriptor, string> _toolNames;
 
     public McpOperationAdapter(
         OperationCatalog catalog,
@@ -37,7 +38,41 @@ public sealed class McpOperationAdapter
         var userPredicate = _options.UseStructuredContent;
         _useStructuredContent = operation => operation.PolicyMetadata.OfType<McpStructuredContentHint>().Any() || userPredicate?.Invoke(operation) == true;
         _defaultRenderer = _options.ResultRenderer ?? new DefaultMcpResultRenderer(_jsonOptions, _useStructuredContent);
+        _toolNames = CreateToolNames(_catalog);
     }
+
+    /// <summary>
+    /// Gets the MCP tool name of <paramref name="operation"/>: its name, or, when another operation in a different category has
+    /// the same name, its full command path joined with underscores (for example <c>api_country_get</c>), because MCP tool names
+    /// must be unique.
+    /// </summary>
+    public string GetToolName(OperationDescriptor operation)
+    {
+        if (operation is null)
+        {
+            throw new ArgumentNullException(nameof(operation));
+        }
+
+        return _toolNames.TryGetValue(operation, out var name) ? name : operation.Name;
+    }
+
+    private static Dictionary<OperationDescriptor, string> CreateToolNames(OperationCatalog catalog)
+    {
+        var ambiguous = new HashSet<string>(
+            catalog.Operations.GroupBy(static operation => operation.Name, StringComparer.OrdinalIgnoreCase)
+                .Where(static group => group.Count() > 1)
+                .Select(static group => group.Key),
+            StringComparer.OrdinalIgnoreCase);
+        return catalog.Operations.ToDictionary(
+            static operation => operation,
+            operation => ambiguous.Contains(operation.Name)
+                ? string.Join("_", OperationCatalog.GetCategorySegments(operation.Category).Append(operation.Name).Select(SanitizeToolNameSegment))
+                : operation.Name);
+    }
+
+    // MCP tool names allow letters, digits, '_', '-' and '.'.
+    private static string SanitizeToolNameSegment(string segment) =>
+        new(segment.Select(static character => char.IsLetterOrDigit(character) || character is '_' or '-' or '.' ? character : '_').ToArray());
 
     /// <summary>The operations of the catalog as SDK tools, ready for <c>McpServerOptions.ToolCollection</c>.</summary>
     public IReadOnlyList<McpServerTool> CreateServerTools() => _catalog.Operations
@@ -64,9 +99,9 @@ public sealed class McpOperationAdapter
             throw new ArgumentException("Value cannot be null or whitespace.", nameof(name));
         }
 
-        var operation = _catalog.Operations.FirstOrDefault(
-            operation => string.Equals(operation.Name, name, StringComparison.OrdinalIgnoreCase)
-                || operation.Aliases.Any(alias => string.Equals(alias, name, StringComparison.OrdinalIgnoreCase)));
+        var operation = _catalog.Operations.FirstOrDefault(operation => string.Equals(GetToolName(operation), name, StringComparison.OrdinalIgnoreCase))
+            ?? _catalog.Operations.FirstOrDefault(
+                operation => operation.Aliases.Any(alias => string.Equals(alias, name, StringComparison.OrdinalIgnoreCase)));
         if (operation is null)
         {
             return Error($"Unknown operation '{name}'.");
@@ -124,7 +159,10 @@ public sealed class McpOperationAdapter
             return Error(invocation.Error ?? "Operation failed.");
         }
 
-        var renderer = _options.OperationRenderers.TryGetValue(operation.Name, out var specific) ? specific : _defaultRenderer;
+        var renderer = _options.OperationRenderers.TryGetValue(GetToolName(operation), out var specific)
+            || _options.OperationRenderers.TryGetValue(operation.Name, out specific)
+            ? specific
+            : _defaultRenderer;
         return renderer.Render(operation, invocation.Value);
     }
 
@@ -177,7 +215,7 @@ public sealed class McpOperationAdapter
         var hints = ResolveHints(operation);
         return new Tool
         {
-            Name = operation.Name,
+            Name = GetToolName(operation),
             Title = hints.Title,
             Description = operation.Description,
             InputSchema = schema.RootElement.Clone(),

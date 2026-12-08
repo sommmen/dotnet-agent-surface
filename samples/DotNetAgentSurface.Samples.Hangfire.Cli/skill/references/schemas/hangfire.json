@@ -1,0 +1,17 @@
+{
+  "Hangfire list-recurring-hangfire": {
+    "type": "object",
+    "properties": {}
+  },
+  "Hangfire trigger-recurring-hangfire": {
+    "type": "object",
+    "properties": {
+      "jobId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "jobId"
+    ]
+  }
+}

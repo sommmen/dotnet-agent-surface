@@ -31,6 +31,34 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Breaking changes (skill schemas and MCP tool names for same-named operations)
+
+- Skill `generate` and `check` no longer throw `An item with the same key has already been added` when two categories contain an operation with the same name (for example `api country get` and `api order get`). `references/schemas.json` is keyed by the full command path (`api country get`) instead of the bare name, and the unsharded command index and `commands.md` headings show the full command path. **Migration:** regenerate committed skills; consumers of `schemas.json` look schemas up by command path.
+- Sharded skills now split schemas like commands: `references/schemas/<category-slug>.json` next to each `references/commands/<category-slug>.md`, which links to it. `references/schemas.json` is only written for unsharded skills and is deleted by `generate` (and reported stale by `check`) once a skill is sharded. **Migration:** regenerate; read schemas from the category file.
+- MCP: when an operation name occurs in more than one category, each of those tools is named after its full command path joined with `_` (`api_country_get`), because MCP tool names must be unique. Unambiguous names are unchanged. `McpOperationAdapter.GetToolName(operation)` returns the tool name; `OperationCatalog.GetCommandPath(operation)` returns the command path.
+
+### Added (ASP.NET Core pipeline mode and catalog shaping)
+
+- Inputs that API Explorer reports more than once under the same name (case-insensitive) collapse into one input. A route parameter also bound from the query (`{storeId}` plus a `[FromQuery]` model's `StoreId`) keeps routing and sends its value to the query once. A query key bound by both a model property and a parameter (`CategoryIds` and `Guid[]? categoryIds`) is sent once; its type is the shared type, the array when one type is the array of the other, and JSON otherwise.
+- An action that cannot become an operation (more than one body) is skipped instead of failing the whole catalog. `AspNetCoreApiExplorerOptions.OnSkipped` (`Action<ApiDescription, string>`) reports it; by default it is skipped silently.
+
+- `OperationCatalogBuilder.AddFromApiExplorer(IHost app, Action<AspNetCoreApiExplorerOptions>? configure)` registers API Explorer descriptions of a configured, unstarted application. `AspNetCoreInvocationMode.Pipeline` sends each request through the app's full middleware pipeline (built once, lazily, without starting the host). Paths come from the API description, so constrained routes and legacy `UseMvc` controllers work. See [docs/aspnetcore.md](docs/aspnetcore.md#pipeline-mode-and-catalog-shaping).
+- `AspNetCoreApiExplorerOptions`: `ConfigureRequest`, `UseEndpointAuthorizationPolicy`, `Include`, `Category`, `Name`, `SafetyLevel` (HTTP-verb default), `FailOnErrorStatus` and `DescribeFailure`. With options, parameters are typed and required from API Explorer, complex query values are sent as one JSON value, and a non-2xx status fails the call.
+- `AddAgentSurfaceFromApiExplorer(Action<AspNetCoreApiExplorerOptions>, Action<OperationCatalogBuilder, IServiceProvider>?)`; `RunAgentSurfaceCliAsync` applies the options.
+- `AspNetCoreEndpointResponse.Json` and `IsSuccessStatusCode`. JSON bodies serialize as structure.
+- Direct mode now sets `HttpContext.User` to the invocation principal and sets the endpoint feature.
+- Core: an operation parameter of type `OperationInvocationContext` is injected like `IOperationContext`.
+
+### Breaking changes (ASP.NET Core delegate parameters)
+
+- Generated API Explorer operations have an extra ambient `invocationContext` method parameter. It is hidden from inputs, help and schemas. Code that enumerates `OperationDescriptor.Parameters` sees it as an ambient parameter (`IsAmbient` is `true`), like the cancellation token.
+
+### Fixed (ASP.NET Core pipeline mode and CLI usage errors)
+
+- Pipeline mode owns the request service scope and disposes it (including `IAsyncDisposable` scoped services) after each call, runs `Response.OnStarting` callbacks before the first body write and `Response.OnCompleted` callbacks after the response.
+- Route values are put into the request path decoded, as a server does, so values with spaces or non-ASCII characters reach the action unchanged instead of double-encoded. A `/` in a non-catch-all value is sent as `%2F`.
+- CLI usage errors no longer echo option values, which can carry secrets: an unknown `--flag=value` reports only `--flag`, and invalid boolean, enum or `--output` values and unexpected positional arguments are reported without the value.
+
 ### Fixed (skill line endings)
 
 - Skill `generate` now writes LF line endings on every OS. Before, it used the platform newline, which was CRLF on Windows. Skill `check` now ignores CRLF versus LF, both in the generated files and in the authored-region merge. A skill checked out with `eol=lf` or `core.autocrlf` no longer reports stale, so builds with `AgentSurfaceSkillCheck=true` stop failing.

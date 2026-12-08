@@ -146,6 +146,17 @@ public sealed class OperationCatalog
     }
 
     /// <summary>
+    /// Gets the operation's full command path: its category segments followed by its name, for example
+    /// <c>api country get</c>. Operation names are only unique within a category; the command path is unique across
+    /// the catalog.
+    /// </summary>
+    public static string GetCommandPath(OperationDescriptor operation)
+    {
+        Guard.ThrowIfNull(operation);
+        return FormatCommandPath(operation.Category, operation.Name);
+    }
+
+    /// <summary>
     /// Formats an operation's full command path — its category segments (see <see cref="GetCategorySegments"/>)
     /// followed by <paramref name="leaf"/> (its name or an alias) — as a single space-separated string, used as
     /// the collision-detection key below.

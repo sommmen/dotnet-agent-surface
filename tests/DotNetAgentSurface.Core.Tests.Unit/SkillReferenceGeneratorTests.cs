@@ -210,6 +210,72 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
         Assert.Contains(frontmatter, line => line.StartsWith("executable: \"", StringComparison.Ordinal) && line.Length > "executable: \"\"".Length);
     }
 
+    [Theory]
+    [InlineData(20)]
+    [InlineData(1)]
+    public void Generate_and_check_support_the_same_operation_name_in_different_categories(int shardThreshold)
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("get", "Gets a country", (string id) => id, options => options.Category = "api country")
+            .Add("get", "Gets an order", (int number) => number, options => options.Category = "api order")
+            .Build();
+        var generator = new SkillReferenceGenerator();
+        var options = new SkillGenerationOptions("dupe-cli", "Same names in two categories", "dupe-cli", shardThreshold);
+
+        generator.Generate(catalog, _outputDirectory, options);
+
+        Assert.True(generator.IsCurrent(catalog, _outputDirectory, options));
+        var schemas = ReadSchemas(_outputDirectory);
+        Assert.Equal(["api country get", "api order get"], schemas.Keys.Order(StringComparer.Ordinal));
+        Assert.True(schemas["api country get"].GetProperty("properties").TryGetProperty("id", out _));
+        Assert.True(schemas["api order get"].GetProperty("properties").TryGetProperty("number", out _));
+    }
+
+    [Fact]
+    public void Generate_shards_schemas_per_category_and_check_detects_orphaned_schema_files()
+    {
+        var catalog = BuildSyntheticCatalog(categoryCount: 3, operationsPerCategory: 10);
+        var generator = new SkillReferenceGenerator();
+        var options = new SkillGenerationOptions("schema-shard-cli", "Schema sharding probe", "schema-shard-cli");
+        var references = Path.Combine(_outputDirectory, "references");
+        Directory.CreateDirectory(references);
+        File.WriteAllText(Path.Combine(references, "schemas.json"), "{}");
+
+        generator.Generate(catalog, _outputDirectory, options);
+
+        Assert.False(File.Exists(Path.Combine(references, "schemas.json")));
+        Assert.Equal(
+            ["category0.json", "category1.json", "category2.json"],
+            Directory.EnumerateFiles(Path.Combine(references, "schemas")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(30, ReadSchemas(_outputDirectory).Count);
+        Assert.Contains("../schemas/category1.json", File.ReadAllText(Path.Combine(references, "commands", "category1.md")));
+        Assert.True(generator.IsCurrent(catalog, _outputDirectory, options));
+
+        var orphan = Path.Combine(references, "schemas", "removed.json");
+        File.WriteAllText(orphan, "{}");
+        Assert.False(generator.IsCurrent(catalog, _outputDirectory, options));
+        generator.Generate(catalog, _outputDirectory, options);
+        Assert.False(File.Exists(orphan));
+        Assert.True(generator.IsCurrent(catalog, _outputDirectory, options));
+    }
+
+    private static Dictionary<string, System.Text.Json.JsonElement> ReadSchemas(string outputDirectory)
+    {
+        var references = Path.Combine(outputDirectory, "references");
+        var files = Directory.EnumerateFiles(references, "*.json", SearchOption.AllDirectories);
+        var schemas = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                schemas.Add(property.Name, property.Value.Clone());
+            }
+        }
+
+        return schemas;
+    }
+
     private static OperationCatalog BuildSyntheticCatalog(int categoryCount, int operationsPerCategory)
     {
         var builder = new OperationCatalogBuilder();

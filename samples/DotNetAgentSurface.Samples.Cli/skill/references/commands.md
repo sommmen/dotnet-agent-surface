@@ -1,6 +1,6 @@
 # Command reference
 
-## `add-task`
+## `tasks add-task`
 
 Creates an incomplete task with a required title and optional notes.
 
@@ -15,7 +15,7 @@ Creates an incomplete task with a required title and optional notes.
 ### Examples
 - `tasktracker-cli tasks add-task --title "Write docs" --notes "Include CLI skill generation"`
 
-## `complete-task`
+## `tasks complete-task`
 
 Marks the task identified by id as completed.
 
@@ -29,7 +29,7 @@ Marks the task identified by id as completed.
 ### Examples
 - `tasktracker-cli tasks complete-task --id 1`
 
-## `list-tasks`
+## `tasks list-tasks`
 
 Lists all tracked tasks in ascending identifier order.
 
@@ -40,7 +40,7 @@ Lists all tracked tasks in ascending identifier order.
 ### Examples
 - `tasktracker-cli tasks list-tasks`
 
-## `remove-task`
+## `tasks remove-task`
 
 Permanently deletes the task identified by id; invoke only after explicit user confirmation.
 

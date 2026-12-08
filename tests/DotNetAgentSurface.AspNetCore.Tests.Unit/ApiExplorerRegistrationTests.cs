@@ -49,6 +49,7 @@ public sealed class ApiExplorerRegistrationTests
             operation.Parameters,
             parameter => Assert.Equal("id", parameter.Name),
             parameter => Assert.Equal("q", parameter.Name),
+            parameter => Assert.Equal(typeof(OperationInvocationContext), parameter.ParameterType),
             parameter => Assert.True(parameter.IsCancellationToken));
 
         var result = await new OperationInvoker(app.Services).InvokeAsync(operation, new Dictionary<string, JsonElement>
@@ -76,6 +77,7 @@ public sealed class ApiExplorerRegistrationTests
         Assert.Collection(
             operation.Parameters,
             parameter => Assert.Equal("id", parameter.Name),
+            parameter => Assert.Equal(typeof(OperationInvocationContext), parameter.ParameterType),
             parameter => Assert.True(parameter.IsCancellationToken));
 
         var result = await new OperationInvoker(app.Services).InvokeAsync(operation, new Dictionary<string, JsonElement> { ["id"] = JsonSerializer.SerializeToElement("42") }, TestContext.Current.CancellationToken);

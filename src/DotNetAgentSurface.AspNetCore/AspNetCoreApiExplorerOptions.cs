@@ -65,4 +65,14 @@ public sealed class AspNetCoreApiExplorerOptions
     /// and the read-only, destructive and idempotent hints follow the verb.
     /// </summary>
     public Func<ApiDescription, AgentSafetyLevel>? SafetyLevel { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a non-2xx response fails the invocation (CLI exit code 1) with <c>HTTP &lt;code&gt; &lt;reason&gt;</c>,
+    /// the response body and the <see cref="DescribeFailure"/> hint. Defaults to <see langword="true"/>; when
+    /// <see langword="false"/> the <see cref="AspNetCoreEndpointResponse"/> is returned whatever its status.
+    /// </summary>
+    public bool FailOnErrorStatus { get; set; } = true;
+
+    /// <summary>Gets or sets a callback that adds a caller-facing hint to a failed response, or returns <see langword="null"/> for none.</summary>
+    public Func<AspNetCoreEndpointResponse, string?>? DescribeFailure { get; set; }
 }

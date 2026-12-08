@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -142,7 +143,7 @@ internal sealed record ApiEndpointRequest(
     byte[]? Body,
     OperationInvocationContext? Context);
 
-internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, string method, string pathTemplate, string displayName)
+internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, string method, string pathTemplate, string displayName, AspNetCoreApiExplorerOptions? shaping = null)
 {
     private IReadOnlyList<InvocationInput> _inputs = [];
 
@@ -264,8 +265,56 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
     }
 
-    private Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
-        => target.SendAsync(CreateRequest(inputs, context), cancellationToken);
+    private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
+    {
+        var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
+        if (shaping is null)
+        {
+            return response;
+        }
+
+        response = response with { Json = TryParseJson(response) };
+        if (shaping.FailOnErrorStatus && !response.IsSuccessStatusCode)
+        {
+            throw new OperationException(DescribeFailure(response, shaping));
+        }
+
+        return response;
+    }
+
+    private static JsonElement? TryParseJson(AspNetCoreEndpointResponse response)
+    {
+        if (string.IsNullOrWhiteSpace(response.Body) || response.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(response.Body);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string DescribeFailure(AspNetCoreEndpointResponse response, AspNetCoreApiExplorerOptions options)
+    {
+        var lines = new List<string> { $"HTTP {response.StatusCode} {ReasonPhrases.GetReasonPhrase(response.StatusCode)}".TrimEnd() };
+        if (!string.IsNullOrWhiteSpace(response.Body))
+        {
+            lines.Add(response.Body.Trim());
+        }
+
+        if (options.DescribeFailure?.Invoke(response) is { Length: > 0 } hint)
+        {
+            lines.Add(hint);
+        }
+
+        return string.Join("\n", lines);
+    }
 
     private ApiEndpointRequest CreateRequest(object?[] inputs, OperationInvocationContext? context)
     {

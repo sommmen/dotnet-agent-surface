@@ -101,7 +101,12 @@ public sealed class PipelineInvocationTests
         var response = Assert.IsType<AspNetCoreEndpointResponse>(authorized.Value);
         Assert.Equal(200, response.StatusCode);
         Assert.Contains("agent", response.Body);
-        Assert.Equal(401, Assert.IsType<AspNetCoreEndpointResponse>(anonymous.Value).StatusCode);
+        Assert.False(anonymous.Succeeded);
+        Assert.StartsWith("HTTP 401", anonymous.Error);
+
+        var cli = new OperationCommandLineAdapter(catalog, invoker, invocationContext: new OperationInvocationContext(Credential: TestAuthenticationHandler.Token));
+        Assert.Equal(0, (await cli.ExecuteAsync(["aspnetcore", "aspnet_get_pipeline_me"], TestContext.Current.CancellationToken)).ExitCode);
+        Assert.Equal(1, (await new OperationCommandLineAdapter(catalog, invoker).ExecuteAsync(["aspnetcore", "aspnet_get_pipeline_me"], TestContext.Current.CancellationToken)).ExitCode);
     }
 
     [Fact]
@@ -197,12 +202,58 @@ public sealed class PipelineInvocationTests
 
         Assert.True(result.ExitCode == 0, result.Error);
         using var output = JsonDocument.Parse(result.Output);
-        using var query = JsonDocument.Parse(output.RootElement.GetProperty("Body").GetString()!);
-        string[] Values(string key) => query.RootElement.GetProperty(key).EnumerateArray().Select(value => value.GetString()!).ToArray();
+        var query = output.RootElement.GetProperty("Body");
+        string[] Values(string key) => query.GetProperty(key).EnumerateArray().Select(value => value.GetString()!).ToArray();
         Assert.Equal(["[{\"key\":\"code\",\"operator\":\"==\",\"value\":\"NL\"}]"], Values("filter"));
         Assert.Equal(["1", "2"], Values("ids"));
         Assert.Equal(["3"], Values("page"));
         Assert.Equal(["Blue"], Values("color"));
+    }
+
+    [Fact]
+    public async Task Error_status_fails_the_command_with_status_body_and_hint()
+    {
+        await using var app = CreateAuthenticatedApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options =>
+            {
+                options.Invocation = AspNetCoreInvocationMode.Pipeline;
+                options.UseEndpointAuthorizationPolicy = false;
+                options.DescribeFailure = response => response.StatusCode == 401 ? "Pass --token." : null;
+            })
+            .Build();
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services));
+
+        var result = await adapter.ExecuteAsync(["aspnetcore", "aspnet_get_pipeline_me"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Empty(result.Output);
+        Assert.StartsWith("HTTP 401 Unauthorized", result.Error);
+        Assert.Contains("Pass --token.", result.Error);
+    }
+
+    [Fact]
+    public async Task Successful_json_responses_expose_a_structured_body_and_error_status_can_be_returned()
+    {
+        await using var app = CreateAuthenticatedApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options =>
+            {
+                options.Invocation = AspNetCoreInvocationMode.Pipeline;
+                options.UseEndpointAuthorizationPolicy = false;
+                options.FailOnErrorStatus = false;
+            })
+            .Build();
+        var invoker = new OperationInvoker(app.Services);
+        var whoami = catalog.Operations.Single(operation => operation.Name == "aspnet_get_pipeline_whoami");
+        var me = catalog.Operations.Single(operation => operation.Name == "aspnet_get_pipeline_me");
+
+        var ok = Assert.IsType<AspNetCoreEndpointResponse>((await invoker.InvokeAsync(whoami, cancellationToken: TestContext.Current.CancellationToken)).Value);
+        var denied = await invoker.InvokeAsync(me, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(JsonValueKind.Object, ok.Json?.ValueKind);
+        Assert.True(denied.Succeeded, denied.Error);
+        Assert.Equal(401, Assert.IsType<AspNetCoreEndpointResponse>(denied.Value).StatusCode);
     }
 
     private static OperationCatalog CreateShapedCatalog(WebApplication app) => new OperationCatalogBuilder()

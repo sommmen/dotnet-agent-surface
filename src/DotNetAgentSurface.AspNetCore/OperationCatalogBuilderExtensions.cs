@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -89,7 +91,7 @@ public static class OperationCatalogBuilderExtensions
         Lazy<RequestDelegate>? pipeline)
     {
         var shaped = options is not null;
-        var settings = options ?? new AspNetCoreApiExplorerOptions();
+        var settings = options ?? new AspNetCoreApiExplorerOptions { FailOnErrorStatus = false };
         var usePipeline = settings.Invocation == AspNetCoreInvocationMode.Pipeline;
         if (usePipeline && pipeline is null)
         {
@@ -170,7 +172,7 @@ public static class OperationCatalogBuilderExtensions
             ApiEndpointTarget target = usePipeline
                 ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
                 : new DirectEndpointTarget(endpoint!, applicationServices, settings);
-            var invocation = new ApiEndpointInvocation(target, description.HttpMethod!, description.RelativePath!, $"{description.HttpMethod} /{description.RelativePath}");
+            var invocation = new ApiEndpointInvocation(target, description.HttpMethod!, description.RelativePath!, $"{description.HttpMethod} /{description.RelativePath}", shaped ? settings : null);
             var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
             var safety = shaped ? (settings.SafetyLevel ?? DefaultSafetyLevel)(description) : AgentSafetyLevel.Safe;
             builder.Add(name,
@@ -247,6 +249,26 @@ public static class OperationCatalogBuilderExtensions
     private static string NormalizePath(string? path) => "/" + (path ?? string.Empty).Trim('/');
 }
 
-/// <summary>Response returned by an in-process anonymous endpoint invocation.</summary>
-public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentType, string Body);
+/// <summary>Response returned by an in-process endpoint invocation.</summary>
+/// <param name="StatusCode">The HTTP status code.</param>
+/// <param name="ContentType">The response content type, when set.</param>
+/// <param name="Body">The response body as text.</param>
+public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentType, [property: JsonIgnore] string Body)
+{
+    /// <summary>
+    /// Gets the parsed body when the response is JSON and the operation was registered with
+    /// <see cref="AspNetCoreApiExplorerOptions"/>; otherwise <see langword="null"/>.
+    /// </summary>
+    [JsonIgnore]
+    public JsonElement? Json { get; init; }
+
+    /// <summary>Gets whether <see cref="StatusCode"/> is a 2xx status.</summary>
+    [JsonIgnore]
+    public bool IsSuccessStatusCode => StatusCode is >= 200 and <= 299;
+
+    // Serialized as "Body" so renderers show JSON bodies as structure instead of an escaped string.
+    [JsonInclude]
+    [JsonPropertyName(nameof(Body))]
+    private object SerializedBody => Json is { } json ? json : Body;
+}
 

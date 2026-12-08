@@ -121,8 +121,8 @@ public static class OperationCatalogBuilderExtensions
             var name = CreateUniqueName(description.HttpMethod, description.RelativePath, names);
             var metadata = description.ActionDescriptor.EndpointMetadata.Concat(endpoint?.Metadata ?? []).ToArray();
             ApiEndpointTarget target = usePipeline
-                ? new PipelineEndpointTarget(pipeline!, applicationServices)
-                : new DirectEndpointTarget(endpoint!, applicationServices);
+                ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
+                : new DirectEndpointTarget(endpoint!, applicationServices, settings);
             var invocation = new ApiEndpointInvocation(target, description.HttpMethod, description.RelativePath, $"{description.HttpMethod} /{description.RelativePath}");
             var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
             builder.Add(name,
@@ -133,7 +133,10 @@ public static class OperationCatalogBuilderExtensions
                     registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
                     registration.Category = "aspnetcore";
                     registration.PolicyMetadata.AddRange(metadata);
-                    registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                    if (settings.UseEndpointAuthorizationPolicy)
+                    {
+                        registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                    }
                 });
         }
 
@@ -157,8 +160,8 @@ public static class OperationCatalogBuilderExtensions
                 }
 
                 ApiEndpointTarget target = usePipeline
-                    ? new PipelineEndpointTarget(pipeline!, applicationServices)
-                    : new DirectEndpointTarget(endpoint, applicationServices);
+                    ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
+                    : new DirectEndpointTarget(endpoint, applicationServices, settings);
                 var invocation = new ApiEndpointInvocation(target, httpMethod, path, endpoint.DisplayName ?? path);
                 var handler = ResolveHandlerMethod(endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), endpoint);
                 builder.Add(CreateUniqueName(httpMethod, path, names),
@@ -168,7 +171,10 @@ public static class OperationCatalogBuilderExtensions
                         registration.FallbackDescription = $"Invokes ASP.NET Core {httpMethod} /{path}.";
                         registration.Category = "aspnetcore";
                         registration.PolicyMetadata.AddRange(endpoint.Metadata);
-                        registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                        if (settings.UseEndpointAuthorizationPolicy)
+                        {
+                            registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                        }
                     });
             }
         }

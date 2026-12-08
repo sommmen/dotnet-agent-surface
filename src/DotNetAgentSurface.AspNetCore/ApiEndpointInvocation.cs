@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Extensions;
@@ -30,7 +31,7 @@ internal abstract class ApiEndpointTarget
 }
 
 /// <summary>Calls a route endpoint's request delegate directly, bypassing middleware.</summary>
-internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvider applicationServices) : ApiEndpointTarget
+internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvider applicationServices, AspNetCoreApiExplorerOptions options) : ApiEndpointTarget
 {
     public override async Task<AspNetCoreEndpointResponse> SendAsync(ApiEndpointRequest request, CancellationToken cancellationToken)
     {
@@ -53,8 +54,19 @@ internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvi
             context.Features.Set<IHttpRequestBodyDetectionFeature>(new RequestBodyDetectionFeature());
         }
 
+        if (request.Context?.Principal is { } principal)
+        {
+            context.User = principal;
+        }
+
+        context.SetEndpoint(endpoint);
         await using var responseBody = new MemoryStream();
         context.Response.Body = responseBody;
+        if (options.ConfigureRequest is { } configure)
+        {
+            await configure(context, request.Context).ConfigureAwait(false);
+        }
+
         await endpoint.RequestDelegate!(context).ConfigureAwait(false);
         return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
     }
@@ -66,7 +78,7 @@ internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvi
 }
 
 /// <summary>Sends requests through the application's middleware pipeline, built lazily once, without starting the host.</summary>
-internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, IServiceProvider applicationServices) : ApiEndpointTarget
+internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, IServiceProvider applicationServices, AspNetCoreApiExplorerOptions options) : ApiEndpointTarget
 {
     public override async Task<AspNetCoreEndpointResponse> SendAsync(ApiEndpointRequest request, CancellationToken cancellationToken)
     {
@@ -103,6 +115,11 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
         var context = factory.Create(features);
         try
         {
+            if (options.ConfigureRequest is { } configure)
+            {
+                await configure(context, request.Context).ConfigureAwait(false);
+            }
+
             await pipeline.Value(context).ConfigureAwait(false);
             await context.Response.CompleteAsync().ConfigureAwait(false);
             return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
@@ -120,16 +137,17 @@ internal sealed record ApiEndpointRequest(
     PathString Path,
     QueryString QueryString,
     IReadOnlyDictionary<string, string> RouteValues,
-    byte[]? Body);
+    byte[]? Body,
+    OperationInvocationContext? Context);
 
 internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, string method, string pathTemplate, string displayName)
 {
     private IReadOnlyList<InvocationInput> _inputs = [];
 
     /// <summary>Creates a wrapper delegate that can be called from dynamically generated code to invoke this endpoint.</summary>
-    internal Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>> CreateInvocationWrapper()
+    internal Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>> CreateInvocationWrapper()
     {
-        return async (inputs, ct) => await InvokeAsync(inputs, ct);
+        return async (inputs, context, ct) => await InvokeAsync(inputs, context, ct);
     }
 
     /// <summary>Creates a delegate for this endpoint that accepts JsonElement parameters and returns AspNetCoreEndpointResponse.</summary>
@@ -163,6 +181,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         _inputs = inputs;
         var parameterTypes = inputs
             .Select(static _ => typeof(JsonElement?))
+            .Append(typeof(OperationInvocationContext))
             .Append(typeof(CancellationToken))
             .ToArray();
         var returnType = typeof(Task<AspNetCoreEndpointResponse>);
@@ -177,12 +196,12 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             TypeAttributes.Public | TypeAttributes.Sealed);
         var wrapperDelegateField = typeBuilder.DefineField(
             "_wrapperDelegate",
-            typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>),
+            typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>),
             FieldAttributes.Private | FieldAttributes.InitOnly);
         var constructor = typeBuilder.DefineConstructor(
             MethodAttributes.Public,
             CallingConventions.Standard,
-            [typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>)]);
+            [typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>)]);
         var constructorIl = constructor.GetILGenerator();
         constructorIl.Emit(OpCodes.Ldarg_0);
         constructorIl.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
@@ -201,6 +220,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, parameterNames[index]);
         }
 
+        methodBuilder.DefineParameter(parameterTypes.Length - 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, "invocationContext").SetConstant(null);
         methodBuilder.DefineParameter(parameterTypes.Length, ParameterAttributes.None, "cancellationToken");
         var il = methodBuilder.GetILGenerator();
 
@@ -218,8 +238,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             il.Emit(OpCodes.Stelem_Ref);
         }
 
+        il.Emit(OpCodes.Ldarg, parameterTypes.Length - 1);
         il.Emit(OpCodes.Ldarg, parameterTypes.Length);
-        il.Emit(OpCodes.Callvirt, typeof(Func<object?[], CancellationToken, Task<AspNetCoreEndpointResponse>>).GetMethod("Invoke")!);
+        il.Emit(OpCodes.Callvirt, typeof(Func<object?[], OperationInvocationContext?, CancellationToken, Task<AspNetCoreEndpointResponse>>).GetMethod("Invoke")!);
         il.Emit(OpCodes.Ret);
 
         var wrapperType = typeBuilder.CreateType()!;
@@ -228,10 +249,10 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return Delegate.CreateDelegate(delegateType, wrapper, wrapperType.GetMethod("InvokeAsync")!);
     }
 
-    private Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, CancellationToken cancellationToken)
-        => target.SendAsync(CreateRequest(inputs), cancellationToken);
+    private Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
+        => target.SendAsync(CreateRequest(inputs, context), cancellationToken);
 
-    private ApiEndpointRequest CreateRequest(object?[] inputs)
+    private ApiEndpointRequest CreateRequest(object?[] inputs, OperationInvocationContext? context)
     {
         var routeValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var query = new QueryBuilder();
@@ -263,7 +284,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             }
         }
 
-        return new ApiEndpointRequest(method, BuildPath(pathTemplate, routeValues), query.ToQueryString(), routeValues, body);
+        return new ApiEndpointRequest(method, BuildPath(pathTemplate, routeValues), query.ToQueryString(), routeValues, body, context);
     }
 
     /// <summary>

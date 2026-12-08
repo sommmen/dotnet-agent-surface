@@ -110,7 +110,14 @@ public static class OperationTypeNames
     public static string Format(OperationParameterDescriptor parameter)
     {
         Guard.ThrowIfNull(parameter);
-        return parameter.SchemaType is { } schemaType ? $"json ({Format(schemaType)})" : Format(parameter.ParameterType);
+        try
+        {
+            return parameter.SchemaType is { } schemaType ? $"json ({Format(schemaType)})" : Format(parameter.ParameterType);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return "json";
+        }
     }
 
     /// <summary>

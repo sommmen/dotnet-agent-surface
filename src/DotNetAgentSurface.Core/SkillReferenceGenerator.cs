@@ -471,9 +471,22 @@ public sealed class SkillReferenceGenerator
     {
         var schemas = operations.ToDictionary(
             static operation => OperationCatalog.GetCommandPath(operation),
-            operation => _schemaGenerator.GenerateInputSchema(operation).RootElement.Clone(),
+            GenerateSchemaOrFallback,
             StringComparer.Ordinal);
         return JsonSerializer.Serialize(schemas, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+    }
+
+    private JsonElement GenerateSchemaOrFallback(OperationDescriptor operation)
+    {
+        try
+        {
+            return _schemaGenerator.GenerateInputSchema(operation).RootElement.Clone();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            using var fallback = JsonDocument.Parse("{\"type\":\"object\",\"description\":\"Schema generation failed for this operation.\"}");
+            return fallback.RootElement.Clone();
+        }
     }
 
     private static bool ShouldShard(OperationCatalog catalog, int threshold)

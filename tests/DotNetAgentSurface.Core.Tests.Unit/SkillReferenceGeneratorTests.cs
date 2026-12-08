@@ -24,6 +24,25 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
     }
 
     [Fact]
+    public void Generate_succeeds_for_cyclic_deep_and_json_dom_models()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("cyclic", "Takes a cyclic model", (OperationSchemaGeneratorTests.CyclicA model) => 1)
+            .Add("deep", "Takes a deep model", (OperationSchemaGeneratorTests.DeepChain.L0 model) => 1)
+            .Add("patch", "Takes a JSON document", (Newtonsoft.Json.Linq.JObject body) => 1)
+            .Build();
+        var generator = new SkillReferenceGenerator();
+
+        generator.Generate(catalog, _outputDirectory);
+
+        var commands = File.ReadAllText(Path.Combine(_outputDirectory, "references", "commands.md"));
+        Assert.Contains("--body` (json)", commands);
+        using var schemas = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(_outputDirectory, "references", "schemas.json")));
+        Assert.Equal(["cyclic", "deep", "patch"], schemas.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.True(generator.IsCurrent(catalog, _outputDirectory));
+    }
+
+    [Fact]
     public void Generate_is_byte_identical_regardless_of_xml_doc_line_endings_and_whitespace()
     {
         var method = typeof(XmlDocumentedOperations).GetMethod(nameof(XmlDocumentedOperations.Greet))!;

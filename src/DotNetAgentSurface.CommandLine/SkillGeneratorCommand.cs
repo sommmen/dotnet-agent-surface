@@ -203,6 +203,6 @@ public static class SkillGeneratorCommand
 
     private static string RenderHelp() =>
         "Skill reference commands:\n" +
-        "  generate [--out-dir <dir>] [--force]  Generate SKILL.md plus references/commands.md and references/schemas.json (default output: 'skill').\n" +
+        "  generate [--out-dir <dir>] [--force]  Generate SKILL.md plus references/commands.md and input schemas (references/schemas.json, or references/schemas/<category>.json once sharded; default output: 'skill').\n" +
         "  check [--out-dir <dir>]               Verify the generated skill reference is current (exit 0 if current, 1 if stale or missing).";
 }

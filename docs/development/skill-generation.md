@@ -101,7 +101,9 @@ skills/
       commands.md                # index only once sharded; full reference when small
       commands/
         <category-slug>.md       # one file per top-level category, once thresholds are exceeded
-      schemas.json                # machine-readable input schemas for every operation
+      schemas.json                # input schemas keyed by command path, while unsharded
+      schemas/
+        <category-slug>.json     # one schema file per command shard, replacing schemas.json once sharded
 ```
 
 `<skill-name>` and the output root move from being implicit (current code
@@ -158,12 +160,13 @@ and examples — the detail intentionally left out of `SKILL.md`.
   configuration, to keep output shape predictable — but see
   [Generator API changes](#generator-api-changes) for an escape hatch.
 
-`references/schemas.json` stays a single file for v2: schemas are
-machine-readable and only fetched on demand, so a single JSON file is less
-harmful to token budgets than an oversized Markdown file an agent might
-read in full. Splitting schemas per category is called out as a future
-extension point if catalogs grow large enough for this to matter in
-practice.
+Schemas follow the command shards. An unsharded skill has one
+`references/schemas.json`; once sharded, each `references/commands/<slug>.md`
+gets a `references/schemas/<slug>.json` and links to it, and `schemas.json` is
+removed. A 600-operation catalog otherwise produced a 160 KB `schemas.json`
+that an agent had to read to find one schema. Schemas are keyed by full command
+path (`api country get`), because operation names are only unique within a
+category.
 
 ## Generator API changes
 

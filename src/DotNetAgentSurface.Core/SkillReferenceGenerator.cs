@@ -87,26 +87,46 @@ public sealed class SkillReferenceGenerator
         Directory.CreateDirectory(commandDirectory);
 
         var expectedFiles = GetExpectedFiles(catalog, effectiveOptions);
-        foreach (var currentFile in Directory.EnumerateFiles(commandDirectory, "*", SearchOption.AllDirectories))
+        var schemaDirectory = Path.Combine(referenceDirectory, "schemas");
+        var singleSchemaFile = Path.Combine(referenceDirectory, "schemas.json");
+        if (File.Exists(singleSchemaFile) && !expectedFiles.Contains("references/schemas.json"))
         {
-            var relativePath = ToRelativePath(outputDirectory, currentFile).Replace('\\', '/');
-            if (!expectedFiles.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
+            File.Delete(singleSchemaFile);
+        }
+
+        foreach (var generatedDirectory in new[] { commandDirectory, schemaDirectory }.Where(Directory.Exists))
+        {
+            foreach (var currentFile in Directory.EnumerateFiles(generatedDirectory, "*", SearchOption.AllDirectories))
             {
-                File.Delete(currentFile);
+                var relativePath = ToRelativePath(outputDirectory, currentFile).Replace('\\', '/');
+                if (!expectedFiles.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
+                {
+                    File.Delete(currentFile);
+                }
+            }
+
+            foreach (var staleDirectory in Directory.EnumerateDirectories(generatedDirectory, "*", SearchOption.AllDirectories))
+            {
+                if (!Directory.EnumerateFileSystemEntries(staleDirectory).Any())
+                {
+                    Directory.Delete(staleDirectory, recursive: false);
+                }
             }
         }
 
-        foreach (var staleDirectory in Directory.EnumerateDirectories(commandDirectory, "*", SearchOption.AllDirectories))
+        if (Directory.Exists(schemaDirectory) && !Directory.EnumerateFileSystemEntries(schemaDirectory).Any())
         {
-            if (!Directory.EnumerateFileSystemEntries(staleDirectory).Any())
-            {
-                Directory.Delete(staleDirectory, recursive: false);
-            }
+            Directory.Delete(schemaDirectory, recursive: false);
         }
 
         WriteNormalized(skillPath, skill);
         WriteNormalized(Path.Combine(referenceDirectory, "commands.md"), RenderCommandsReference(catalog, effectiveOptions));
-        WriteNormalized(Path.Combine(referenceDirectory, "schemas.json"), RenderSchemas(catalog));
+        foreach (var relativePath in expectedFiles.Where(IsSchemaFile))
+        {
+            var fullPath = Path.Combine(outputDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            WriteNormalized(fullPath, RenderSchemaFile(catalog, effectiveOptions, relativePath));
+        }
 
         foreach (var relativePath in expectedFiles.Where(static path => path.StartsWith("references/commands/", StringComparison.OrdinalIgnoreCase)))
         {
@@ -146,14 +166,11 @@ public sealed class SkillReferenceGenerator
                 return false;
             }
 
-            if (relativePath == "references/commands.md" || relativePath == "references/schemas.json")
+            if (relativePath == "references/commands.md" || IsSchemaFile(relativePath))
             {
-                var expectedContent = relativePath switch
-                {
-                    "references/commands.md" => RenderCommandsReference(catalog, effectiveOptions),
-                    "references/schemas.json" => RenderSchemas(catalog),
-                    _ => throw new InvalidOperationException($"Unexpected file '{relativePath}'.")
-                };
+                var expectedContent = relativePath == "references/commands.md"
+                    ? RenderCommandsReference(catalog, effectiveOptions)
+                    : RenderSchemaFile(catalog, effectiveOptions, relativePath);
 
                 if (ReadNormalized(fullPath) != NormalizeLineEndings(expectedContent))
                 {
@@ -170,10 +187,14 @@ public sealed class SkillReferenceGenerator
             }
         }
 
-        var commandDirectory = Path.Combine(outputDirectory, "references", "commands");
-        if (Directory.Exists(commandDirectory))
+        if (!expectedFiles.Contains("references/schemas.json") && File.Exists(Path.Combine(outputDirectory, "references", "schemas.json")))
         {
-            foreach (var actualFile in Directory.EnumerateFiles(commandDirectory, "*", SearchOption.AllDirectories))
+            return false;
+        }
+
+        foreach (var generatedDirectory in new[] { "commands", "schemas" }.Select(name => Path.Combine(outputDirectory, "references", name)).Where(Directory.Exists))
+        {
+            foreach (var actualFile in Directory.EnumerateFiles(generatedDirectory, "*", SearchOption.AllDirectories))
             {
                 var relativePath = ToRelativePath(outputDirectory, actualFile).Replace('\\', '/');
                 if (!expectedFiles.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
@@ -369,6 +390,8 @@ public sealed class SkillReferenceGenerator
         var title = categoryKey == "_root" ? "Uncategorized operations" : categoryKey.Replace('-', ' ');
         builder.AppendLine($"# {title}");
         builder.AppendLine();
+        builder.AppendLine($"Input schemas: [../schemas/{categoryKey}.json](../schemas/{categoryKey}.json), keyed by command path.");
+        builder.AppendLine();
 
         foreach (var operation in categoryOperations)
         {
@@ -429,9 +452,24 @@ public sealed class SkillReferenceGenerator
         return string.Join(" ", segments);
     }
 
-    private string RenderSchemas(OperationCatalog catalog)
+    private static bool IsSchemaFile(string relativePath) =>
+        relativePath == "references/schemas.json" || relativePath.StartsWith("references/schemas/", StringComparison.OrdinalIgnoreCase);
+
+    private string RenderSchemaFile(OperationCatalog catalog, SkillGenerationOptions options, string relativePath)
     {
-        var schemas = catalog.Operations.ToDictionary(
+        if (relativePath == "references/schemas.json")
+        {
+            return RenderSchemas(catalog.Operations);
+        }
+
+        var categoryKey = Path.GetFileNameWithoutExtension(relativePath);
+        var group = BuildCommandGroups(catalog, options).First(item => string.Equals(item.Category, categoryKey, StringComparison.OrdinalIgnoreCase));
+        return RenderSchemas(group.Operations);
+    }
+
+    private string RenderSchemas(IEnumerable<OperationDescriptor> operations)
+    {
+        var schemas = operations.ToDictionary(
             static operation => OperationCatalog.GetCommandPath(operation),
             operation => _schemaGenerator.GenerateInputSchema(operation).RootElement.Clone(),
             StringComparer.Ordinal);
@@ -530,15 +568,19 @@ public sealed class SkillReferenceGenerator
         {
             "SKILL.md",
             "references/commands.md",
-            "references/schemas.json"
         };
 
         if (ShouldShard(catalog, options.CategoryShardThreshold))
         {
             foreach (var group in BuildCommandGroups(catalog, options))
             {
-                files.Add(Path.Combine("references","commands", group.Category + ".md").Replace('\\', '/'));
+                files.Add($"references/commands/{group.Category}.md");
+                files.Add($"references/schemas/{group.Category}.json");
             }
+        }
+        else
+        {
+            files.Add("references/schemas.json");
         }
 
         return files;

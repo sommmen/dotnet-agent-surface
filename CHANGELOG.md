@@ -34,6 +34,7 @@ versioning and removals go through a deprecation cycle.
 ### Fixed (same operation name in different categories)
 
 - Skill `generate` and `check` no longer throw `An item with the same key has already been added` when two categories contain an operation with the same name (for example `api country get` and `api order get`). `references/schemas.json` is keyed by the full command path (`api country get`) instead of the bare name, and the unsharded command index and `commands.md` headings show the full command path. **Migration:** regenerate committed skills; consumers of `schemas.json` look schemas up by command path.
+- Sharded skills now split schemas like commands: `references/schemas/<category-slug>.json` next to each `references/commands/<category-slug>.md`, which links to it. `references/schemas.json` is only written for unsharded skills and is deleted by `generate` (and reported stale by `check`) once a skill is sharded. **Migration:** regenerate; read schemas from the category file.
 - MCP: when an operation name occurs in more than one category, each of those tools is named after its full command path joined with `_` (`api_country_get`), because MCP tool names must be unique. Unambiguous names are unchanged. `McpOperationAdapter.GetToolName(operation)` returns the tool name; `OperationCatalog.GetCommandPath(operation)` returns the command path.
 
 ### Added (ASP.NET Core pipeline mode and catalog shaping)

@@ -8,6 +8,7 @@
   -->
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <!-- Output goes to .a/{bin,obj,publish}/<project>/<configuration>, see: https://learn.microsoft.com/en-us/dotnet/core/sdk/artifacts-output -->
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <ArtifactsPath>$(MSBuildThisFileDirectory).a</ArtifactsPath>

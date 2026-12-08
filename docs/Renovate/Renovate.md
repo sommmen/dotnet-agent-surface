@@ -11,8 +11,7 @@ on. The workflow authenticates as the `sommmen-renovate` GitHub App:
 
 The `actions/create-github-app-token` step exchanges them for a short-lived
 installation token, which is passed to `renovatebot/github-action` as
-`token:`. There is no `GITHUB_TOKEN` fallback. `ignorePrAuthor` is set in
-`renovate-config.json` so the App adopts open PRs authored by another user.
+`token:`. There is no `GITHUB_TOKEN` fallback.
 
 The workflow's own `permissions:` stay minimal (`contents: read`,
 `packages: read`) because the App token does the pushing. `packages: read`

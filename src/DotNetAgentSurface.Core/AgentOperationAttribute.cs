@@ -40,6 +40,13 @@ public sealed class AgentOperationAttribute : Attribute
     /// <summary>Gets the adapter surfaces this operation is exposed on. Defaults to <see cref="AgentSurfaces.All"/>.</summary>
     public AgentSurfaces Surfaces { get; init; } = AgentSurfaces.All;
 
+    /// <summary>
+    /// Gets the names of caller-facing parameters the CLI also accepts as bare, ordered arguments, so <c>get order/1</c> equals
+    /// <c>get --path order/1</c>. Only the last entry may be a collection; it receives every remaining positional token. The MCP
+    /// surface is unaffected. An unknown, ambient or repeated name makes catalog construction throw <see cref="OperationCatalogException"/>.
+    /// </summary>
+    public string[] PositionalParameters { get; init; } = [];
+
     private bool? _readOnly;
     private bool? _destructive;
     private bool? _idempotent;

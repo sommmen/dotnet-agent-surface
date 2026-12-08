@@ -295,6 +295,49 @@ public sealed class OperationCatalogBuilderTests
             return null;
         }
     }
+    [Fact]
+    public void PositionalParameters_surface_the_position_on_the_parameter_descriptors()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("route", "Route", (string path, string? method, string[]? rest, CancellationToken cancellationToken) => path, options =>
+            {
+                options.PositionalParameters.AddRange(["path", "method", "rest"]);
+            })
+            .Build();
+
+        var parameters = Assert.Single(catalog.Operations).Parameters;
+
+        Assert.Equal([0, 1, 2, null], parameters.Select(parameter => parameter.Position));
+    }
+
+    [Fact]
+    public void PositionalParameters_can_come_from_the_attribute_and_default_to_none()
+    {
+        var operations = OperationCatalog.Discover(typeof(PositionalAttributeOperations)).Operations;
+
+        Assert.Equal([0, null], operations.Single(operation => operation.Name == "positional").Parameters.Select(parameter => parameter.Position));
+        Assert.All(operations.Single(operation => operation.Name == "plain").Parameters, parameter => Assert.Null(parameter.Position));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("cancellationToken")]
+    public void PositionalParameters_reject_unknown_and_ambient_names(string name)
+    {
+        var builder = new OperationCatalogBuilder();
+
+        Assert.Throws<OperationCatalogException>(() => builder.Add("op", "Op", (string path, CancellationToken cancellationToken) => path, options => options.PositionalParameters.Add(name)));
+    }
+
+    [Fact]
+    public void PositionalParameters_reject_a_collection_that_is_not_last_and_repeated_names()
+    {
+        var collectionFirst = new OperationCatalogBuilder();
+        var repeated = new OperationCatalogBuilder();
+
+        Assert.Throws<OperationCatalogException>(() => collectionFirst.Add("op", "Op", (string[] items, string path) => path, options => options.PositionalParameters.AddRange(["items", "path"])));
+        Assert.Throws<OperationCatalogException>(() => repeated.Add("op", "Op", (string path) => path, options => options.PositionalParameters.AddRange(["path", "path"])));
+    }
     private static int Double(int value) => value * 2;
 
     private sealed class RecordingOperation(string name)
@@ -306,6 +349,15 @@ public sealed class OperationCatalogBuilderTests
             InvocationCount++;
             return name;
         }
+    }
+
+    private sealed class PositionalAttributeOperations
+    {
+        [AgentOperation("positional", "Positional", PositionalParameters = ["path"])]
+        public static string Positional(string path, string? other = null) => path;
+
+        [AgentOperation("plain", "Plain")]
+        public static string Plain(string path) => path;
     }
 
     private sealed class SampleOperations

@@ -24,6 +24,39 @@ public sealed class SkillReferenceGeneratorTests : IDisposable
     }
 
     [Fact]
+    public void Generate_renders_positional_parameters_in_the_command_reference_and_leaves_others_unchanged()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("get", "Gets a path", (string path, string? filter = null) => path, options => options.PositionalParameters.Add("path"))
+            .Add("plain", "Plain", (string name) => name)
+            .Build();
+
+        new SkillReferenceGenerator().Generate(catalog, _outputDirectory);
+
+        var commands = File.ReadAllText(Path.Combine(_outputDirectory, "references", "commands.md"));
+        Assert.Contains("- `<path>` / `--path` (string), required, positional 1", commands);
+        Assert.Contains("- `--filter` (string), optional", commands);
+        Assert.Contains("- `--name` (string), required", commands);
+    }
+    [Fact]
+    public void Generate_renders_positional_parameters_in_category_shards()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("one", "One", (string path) => path, options =>
+            {
+                options.Category = "alpha";
+                options.PositionalParameters.Add("path");
+            })
+            .Add("two", "Two", (string name) => name, options => options.Category = "beta")
+            .Build();
+
+        new SkillReferenceGenerator().Generate(catalog, _outputDirectory);
+
+        var shard = Directory.GetFiles(_outputDirectory, "*.md", SearchOption.AllDirectories).Single(file => File.ReadAllText(file).Contains("## `one`"));
+        Assert.Contains("- `<path>` / `--path` (string), required, positional 1", File.ReadAllText(shard));
+    }
+
+    [Fact]
     public void Generate_succeeds_for_cyclic_deep_and_json_dom_models()
     {
         var catalog = new OperationCatalogBuilder()

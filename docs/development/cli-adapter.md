@@ -39,6 +39,13 @@ Operation inputs are flags after the operation name:
 - `@path` reads the value from a file (`@@` escapes a literal leading `@`) and `-`
   reads standard input, for long queries.
 - Array parameters take repeated flags (`--include A --include B`) or one JSON array.
+- Parameters listed in `OperationRegistrationOptions.PositionalParameters` (or `AgentOperationAttribute.PositionalParameters`)
+  also accept bare arguments, filled in the listed order: `get order/1` equals `get --path order/1`. Positional
+  tokens go through the same `@file` / `-` handling and type conversion as flags and may be mixed with flags. Only the last
+  positional may be an array; it takes every remaining token. A literal `--` ends flag parsing, so `get -- -weird` passes
+  `-weird` as a value. Too many positionals, or a parameter given both ways, exits 2. Operations without positional
+  parameters still reject a bare argument. Help renders `get <path> [--query <string[]>]`, and the skill references list
+  `` `<path>` / `--path` ``. MCP stays on named arguments.
 
 Required parameters are enforced: a parameter without a default value (exactly the `required`
 list of the MCP input schema, `OperationParameterDescriptor.IsRequired`, so a nullable parameter

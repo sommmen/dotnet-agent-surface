@@ -48,6 +48,46 @@ public sealed class OperationDescriptor
                 .SelectMany(parameter => Expansions.TryGetValue(parameter.Name, out var expansion) ? expansion.Members : [parameter])
                 .ToArray());
         EnsureUniqueParameterNames();
+        AssignPositions(operation.PositionalParameters);
+    }
+
+    private void AssignPositions(IReadOnlyList<string> positionalParameters)
+    {
+        for (var index = 0; index < positionalParameters.Count; index++)
+        {
+            var name = positionalParameters[index];
+            var parameter = Parameters.FirstOrDefault(candidate => !candidate.IsAmbient && candidate.Name == name)
+                ?? throw new OperationCatalogException($"Operation '{Name}' cannot make parameter '{name}' positional: it is not a caller-facing input of the operation.");
+            if (parameter.Position is not null)
+            {
+                throw new OperationCatalogException($"Operation '{Name}' lists positional parameter '{name}' more than once.");
+            }
+
+            if (index < positionalParameters.Count - 1 && IsCollection(parameter.ParameterType))
+            {
+                throw new OperationCatalogException($"Operation '{Name}' cannot make collection parameter '{name}' positional unless it is the last positional parameter.");
+            }
+
+            parameter.Position = index;
+        }
+    }
+
+    private static bool IsCollection(Type type)
+    {
+        if (OperationTypeNames.IsJsonDocumentType(type))
+        {
+            return false;
+        }
+
+        if (type.IsArray)
+        {
+            return true;
+        }
+
+        return type != typeof(string)
+            && type.IsGenericType
+            && type.GetGenericArguments() is { Length: 1 } arguments
+            && typeof(IEnumerable<>).MakeGenericType(arguments[0]).IsAssignableFrom(type);
     }
 
     private static void ValidateSchemaTypes(string operationName, MethodInfo method, IReadOnlyDictionary<string, Type>? parameterSchemaTypes)
@@ -215,6 +255,12 @@ public sealed class OperationParameterDescriptor
     public string Name { get; }
 
     public string? Description { get; }
+
+    /// <summary>
+    /// Gets the zero-based position of this input among the operation's positional parameters (see
+    /// <see cref="OperationRegistrationOptions.PositionalParameters"/>), or <see langword="null"/> when it is not positional.
+    /// </summary>
+    public int? Position { get; internal set; }
 
     public Type ParameterType { get; }
 

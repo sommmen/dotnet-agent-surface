@@ -133,7 +133,8 @@ public sealed class OperationCatalogBuilder
             Examples = [.. options.Examples],
             Aliases = [.. options.Aliases],
             IsIdempotent = options.IsIdempotent,
-            Surfaces = options.Surfaces
+            Surfaces = options.Surfaces,
+            PositionalParameters = [.. options.PositionalParameters]
         };
 
         var resolvesFromDocumentation = explicitDescription is null;
@@ -211,6 +212,14 @@ public sealed class OperationRegistrationOptions
 
     /// <summary>Mirrors <see cref="AgentOperationAttribute.Surfaces"/>: the adapter surfaces the operation is exposed on. Defaults to <see cref="AgentSurfaces.All"/>.</summary>
     public AgentSurfaces Surfaces { get; set; } = AgentSurfaces.All;
+
+    /// <summary>
+    /// Mirrors <see cref="AgentOperationAttribute.PositionalParameters"/>: names of caller-facing parameters (after
+    /// <see cref="ExpandedParameters"/> expansion) the CLI also accepts as bare, ordered arguments, so <c>get order/1</c> equals
+    /// <c>get --path order/1</c>. Only the last entry may be a collection; it receives every remaining positional token.
+    /// An unknown, ambient or repeated name makes registration throw <see cref="OperationCatalogException"/>.
+    /// </summary>
+    public List<string> PositionalParameters { get; } = [];
 
     /// <summary>Metadata made available to invocation policies without exposing it as operation input.</summary>
     public List<object> PolicyMetadata { get; } = [];

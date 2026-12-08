@@ -345,7 +345,7 @@ public sealed class SkillReferenceGenerator
                 builder.AppendLine("### Parameters");
                 foreach (var parameter in parameters)
                 {
-                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({OperationTypeNames.Format(parameter)}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
+                    builder.AppendLine(RenderParameter(parameter));
                 }
             }
 
@@ -409,7 +409,7 @@ public sealed class SkillReferenceGenerator
                 builder.AppendLine("### Parameters");
                 foreach (var parameter in parameters)
                 {
-                    builder.AppendLine($"- `--{OperationNaming.ToKebabCase(parameter.Name)}` ({OperationTypeNames.Format(parameter)}){(parameter.IsOptional ? ", optional" : ", required")}{(string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}")}");
+                    builder.AppendLine(RenderParameter(parameter));
                 }
             }
 
@@ -467,6 +467,14 @@ public sealed class SkillReferenceGenerator
         return RenderSchemas(group.Operations);
     }
 
+    private static string RenderParameter(OperationParameterDescriptor parameter)
+    {
+        var flag = $"--{OperationNaming.ToKebabCase(parameter.Name)}";
+        var name = parameter.Position is null ? $"`{flag}`" : $"`<{OperationNaming.ToKebabCase(parameter.Name)}>` / `{flag}`";
+        var position = parameter.Position is { } index ? $", positional {index + 1}" : string.Empty;
+        var description = string.IsNullOrWhiteSpace(parameter.Description) ? string.Empty : $" — {parameter.Description}";
+        return $"- {name} ({OperationTypeNames.Format(parameter)}){(parameter.IsOptional ? ", optional" : ", required")}{position}{description}";
+    }
     private string RenderSchemas(IEnumerable<OperationDescriptor> operations)
     {
         var schemas = operations.ToDictionary(

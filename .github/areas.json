@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "areas": [
+    {
+      "name": "core",
+      "description": "Operation catalog, invocation pipeline, schema generation and XML-comment descriptions",
+      "paths": ["src/DotNetAgentSurface.Core/**", "tests/DotNetAgentSurface.Core.Tests/**", "tests/DotNetAgentSurface.Core.Tests.Unit/**", "docs/xml-descriptions.md"],
+      "themes": ["one source of truth", "explicit exposure", "deterministic generation"]
+    },
+    {
+      "name": "cli",
+      "description": "System.CommandLine CLI adapter, TOON/JSON output and the SKILL.md generator",
+      "paths": ["src/DotNetAgentSurface.CommandLine/**", "tests/DotNetAgentSurface.CommandLine.Tests/**", "tests/DotNetAgentSurface.CommandLine.Tests.Unit/**", "docs/cli-usage.md", "docs/development/skill-generation.md"],
+      "themes": ["token-efficient CLI output", "deterministic generation", "visible risk"]
+    },
+    {
+      "name": "mcp",
+      "description": "MCP stdio adapter over the MCP C# SDK",
+      "paths": ["src/DotNetAgentSurface.Mcp/**"],
+      "themes": ["safe protocol hosting", "one source of truth"]
+    },
+    {
+      "name": "hosting",
+      "description": "AgentSurfaceApplication host serving MCP and CLI from one executable",
+      "paths": ["src/DotNetAgentSurface.Hosting/**", "tests/DotNetAgentSurface.Hosting.Tests/**", "tests/DotNetAgentSurface.Hosting.Tests.Integration/**"],
+      "themes": ["safe protocol hosting", "shared policy enforcement"]
+    },
+    {
+      "name": "aspnetcore",
+      "description": "Discovers operations from ASP.NET Core API Explorer",
+      "paths": ["src/DotNetAgentSurface.AspNetCore/**", "tests/DotNetAgentSurface.AspNetCore.Tests/**", "tests/DotNetAgentSurface.AspNetCore.Tests.Unit/**", "docs/aspnetcore.md"],
+      "themes": ["shared policy enforcement", "explicit exposure"]
+    },
+    {
+      "name": "hangfire",
+      "description": "Exposes Hangfire recurring and class-based jobs, including SQL Server integration tests",
+      "paths": ["src/DotNetAgentSurface.Hangfire/**", "tests/DotNetAgentSurface.Hangfire*/**", "docs/hangfire.md"],
+      "themes": ["explicit exposure", "shared policy enforcement"]
+    },
+    {
+      "name": "signalr",
+      "description": "Server-to-client SignalR send operations",
+      "paths": ["src/DotNetAgentSurface.SignalR/**", "tests/DotNetAgentSurface.SignalR*/**"],
+      "themes": ["explicit exposure", "shared policy enforcement"]
+    },
+    {
+      "name": "sample",
+      "description": "Sample applications showing the surfaces end to end",
+      "paths": ["samples/**"],
+      "themes": ["demonstrates usage"]
+    }
+  ]
+}

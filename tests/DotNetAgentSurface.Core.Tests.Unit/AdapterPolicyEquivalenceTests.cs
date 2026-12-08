@@ -56,9 +56,9 @@ public sealed class AdapterPolicyEquivalenceTests
     }
 
     [Theory]
-    [InlineData("confirm-operation")]
-    [InlineData("dangerous-operation")]
-    public async Task CommandLineAdapter_requires_explicit_confirmation_without_prompting(string operationName)
+    [InlineData("confirm-operation", "Pass --confirm.")]
+    [InlineData("dangerous-operation", "It is dangerous: pass --confirm --yes.")]
+    public async Task CommandLineAdapter_requires_explicit_confirmation_without_prompting(string operationName, string hint)
     {
         var operations = new ConfirmationOperations();
         var adapter = new OperationCommandLineAdapter(
@@ -68,7 +68,7 @@ public sealed class AdapterPolicyEquivalenceTests
         var result = await adapter.ExecuteAsync([operationName], TestContext.Current.CancellationToken);
 
         Assert.Equal(1, result.ExitCode);
-        Assert.Equal($"Operation '{operationName}' requires explicit confirmation.", result.Error);
+        Assert.Equal($"Operation '{operationName}' requires explicit confirmation. {hint}", result.Error);
         Assert.Equal(0, operations.InvocationCount);
     }
 
@@ -98,7 +98,7 @@ public sealed class AdapterPolicyEquivalenceTests
         var approved = await adapter.ExecuteAsync(["dangerous-operation", "--confirm", "--yes"], TestContext.Current.CancellationToken);
 
         Assert.Equal(1, denied.ExitCode);
-        Assert.Equal("Operation 'dangerous-operation' requires explicit confirmation.", denied.Error);
+        Assert.Equal("Operation 'dangerous-operation' requires explicit confirmation. --yes is also required: pass --confirm --yes.", denied.Error);
         Assert.Equal(0, approved.ExitCode);
         Assert.Equal(1, operations.InvocationCount);
     }

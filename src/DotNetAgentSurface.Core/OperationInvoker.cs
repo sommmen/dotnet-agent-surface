@@ -132,7 +132,8 @@ public sealed class OperationInvoker
             var decision = await policy.EvaluateAsync(operation, inputs, confirmation, cancellationToken, context).ConfigureAwait(false);
             if (!decision.IsAllowed)
             {
-                return OperationInvocationResult.Failure(decision.Error ?? $"Operation '{operation.Name}' was denied by policy.");
+                var denied = OperationInvocationResult.Failure(decision.Error ?? $"Operation '{operation.Name}' was denied by policy.");
+                return policy is IConfirmationEnforcingPolicy ? denied with { IsConfirmationRequired = true } : denied;
             }
         }
 
@@ -445,6 +446,13 @@ public sealed record OperationInvocationResult(bool Succeeded, bool IsCancelled,
     /// wrong, which the CLI reports with exit code 2 instead of 1. <see cref="ErrorIsVerbatim"/> is also set.
     /// </summary>
     public bool IsUsageError { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a policy implementing <see cref="IConfirmationEnforcingPolicy"/> denied the invocation
+    /// because explicit confirmation was missing or insufficient. Adapters use it to tell the caller which of their own
+    /// confirmation inputs to supply; the <see cref="Error"/> text itself stays surface-neutral.
+    /// </summary>
+    public bool IsConfirmationRequired { get; init; }
 
     public static OperationInvocationResult Success(object? value) => new(true, false, value, null);
 

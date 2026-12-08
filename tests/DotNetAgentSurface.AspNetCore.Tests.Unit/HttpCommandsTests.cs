@@ -154,6 +154,7 @@ public sealed class HttpCommandsTests
         var both = await RunAsync(app, catalog, "delete", path, "--confirm", "--yes");
 
         Assert.Equal(1, confirmOnly.ExitCode);
+        Assert.Contains("--yes is also required", confirmOnly.Error);
         Assert.Equal(0, both.ExitCode);
         Assert.Contains("StatusCode: 204", both.Output);
         Assert.Equal(1, counter.Deletes);

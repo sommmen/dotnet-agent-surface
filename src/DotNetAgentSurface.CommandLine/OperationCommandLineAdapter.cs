@@ -397,7 +397,9 @@ public sealed class OperationCommandLineAdapter
         {
             var error = invocation.ErrorIsVerbatim && !string.IsNullOrWhiteSpace(invocation.Error)
                 ? invocation.Error!
-                : FormatOperationError(invocation.Error);
+                : FormatOperationError(invocation.IsConfirmationRequired
+                    ? $"{invocation.Error} {ConfirmationHint(operation, state)}"
+                    : invocation.Error);
             return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : invocation.IsUsageError ? 2 : 1);
         }
 
@@ -433,6 +435,13 @@ public sealed class OperationCommandLineAdapter
         var renderer = state.Renderer ?? _defaultRenderer;
         return CommandLineExecutionResult.Success(renderer.Render(projection));
     }
+
+    private static string ConfirmationHint(OperationDescriptor operation, GlobalState state) =>
+        operation.SafetyLevel != AgentSafetyLevel.Dangerous
+            ? "Pass --confirm."
+            : state.Confirm
+                ? "--yes is also required: pass --confirm --yes."
+                : "It is dangerous: pass --confirm --yes.";
 
     private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat, bool includeResponseHeaders) =>
         context is null

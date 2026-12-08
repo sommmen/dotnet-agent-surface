@@ -38,6 +38,8 @@ namespace DotNetAgentSurface.CommandLine;
 /// </remarks>
 public sealed class OperationCommandLineAdapter
 {
+    private const int MaxTypeNameDepth = 8;
+
     private static readonly string[] OutputKeys = ["output", "format"];
 
     private readonly OperationCatalog _catalog;
@@ -1036,6 +1038,18 @@ public sealed class OperationCommandLineAdapter
 
     private static string FriendlyTypeName(OperationParameterDescriptor parameter, bool detailed = false)
     {
+        try
+        {
+            return DescribeParameterType(parameter, detailed);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return "json";
+        }
+    }
+
+    private static string DescribeParameterType(OperationParameterDescriptor parameter, bool detailed)
+    {
         if (parameter.SchemaType is not { } schemaType)
         {
             return FriendlyTypeName(parameter.ParameterType, detailed);
@@ -1052,7 +1066,7 @@ public sealed class OperationCommandLineAdapter
         return properties.Length > 0 ? $"{name[..^1]}: {string.Join(", ", properties)})" : name;
     }
 
-    private static string FriendlyTypeName(Type type, bool detailed = false)
+    private static string FriendlyTypeName(Type type, bool detailed = false, int depth = 0)
     {
         var target = Nullable.GetUnderlyingType(type) ?? type;
         if (target == typeof(bool))
@@ -1083,9 +1097,14 @@ public sealed class OperationCommandLineAdapter
             return "string";
         }
 
+        if (OperationTypeNames.IsJsonDocumentType(target))
+        {
+            return "json";
+        }
+
         if (CommandLineValueConverter.TryGetCollectionElementType(target, out var element))
         {
-            var elementName = FriendlyTypeName(element);
+            var elementName = depth >= MaxTypeNameDepth ? "json" : FriendlyTypeName(element, depth: depth + 1);
             if (element.IsEnum || (Nullable.GetUnderlyingType(element)?.IsEnum ?? false))
             {
                 elementName = $"({elementName})";

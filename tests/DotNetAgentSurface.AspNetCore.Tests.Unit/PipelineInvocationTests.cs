@@ -417,6 +417,49 @@ public sealed class PipelineInvocationTests
     }
 
     [Fact]
+    public async Task A_json_dom_body_renders_as_plain_json_in_help_skill_and_schemas()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options =>
+            {
+                options.Invocation = AspNetCoreInvocationMode.Pipeline;
+                options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineJsonPatch";
+                options.Category = _ => "items";
+                options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
+            })
+            .Build();
+        var patch = catalog.Operations.Single();
+
+        Assert.Null(patch.Parameters.Single(parameter => parameter.Name == "body").SchemaType);
+
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services), new ToonAgentOutputRenderer());
+        var help = await adapter.ExecuteAsync(["items", "patch", "--help"], TestContext.Current.CancellationToken);
+        Assert.Equal(0, help.ExitCode);
+        Assert.Contains("--body <json>", help.Output);
+
+        var output = Path.Combine(Path.GetTempPath(), $"dotnet-agent-surface-{Guid.NewGuid():N}");
+        try
+        {
+            new SkillReferenceGenerator().Generate(catalog, output);
+            var commands = File.ReadAllText(Path.Combine(output, "references", "commands.md"));
+            Assert.Contains("--body` (json)", commands);
+            Assert.DoesNotContain("JObject", commands);
+        }
+        finally
+        {
+            if (Directory.Exists(output))
+            {
+                Directory.Delete(output, recursive: true);
+            }
+        }
+
+        using var schema = new OperationSchemaGenerator().GenerateInputSchema(patch);
+        var body = schema.RootElement.GetProperty("properties").GetProperty("body");
+        Assert.True(body.ValueKind == JsonValueKind.True || !body.TryGetProperty("properties", out _), body.GetRawText());
+    }
+
+    [Fact]
     public async Task Unshaped_body_input_also_carries_its_schema_type()
     {
         await using var app = CreatePipelineApplication();
@@ -801,6 +844,14 @@ public sealed class PipelineItemsController(IHttpContextAccessor accessor) : Con
 
     [HttpDelete("{id:guid}")]
     public IActionResult Delete(Guid id) => NoContent();
+}
+
+[ApiController]
+[Route("pipeline/jsonpatch")]
+public sealed class PipelineJsonPatchController : ControllerBase
+{
+    [HttpPatch("{id:guid}")]
+    public IActionResult Patch(Guid id, [FromBody] Newtonsoft.Json.Linq.JObject patch) => Ok(id);
 }
 
 [ApiController]

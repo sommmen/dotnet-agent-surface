@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Fixed
+
+- `--help`, skill generation and `OperationTypeNames.Format` no longer overflow the stack on a `Newtonsoft.Json.Linq.JObject` (or any self-referencing sequence/dictionary type) parameter. JSON document types now render as `json` and are never listed as a model; the new public `OperationTypeNames.IsJsonDocumentType(Type)` recognises `JsonElement`, `JsonDocument`, `JsonNode` and its subclasses, and Newtonsoft `JToken` subclasses by name (no Newtonsoft.Json dependency). A JSON document type is a single CLI value, never a repeatable collection, and ASP.NET Core API Explorer records no `SchemaType` for it.
+
 ### Added (endpoint opt-out)
 
 - `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.

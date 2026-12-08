@@ -772,7 +772,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         }
 
         private static Type? DeclaredModelType(ApiParameterDescription parameter) =>
-            parameter.Type is { } declared && declared != typeof(object) && (Nullable.GetUnderlyingType(declared) ?? declared) != typeof(JsonElement) ? declared : null;
+            parameter.Type is { } declared && declared != typeof(object) && !OperationTypeNames.IsJsonDocumentType(declared) ? declared : null;
 
         private static Type MapType(Type? declared, bool required)
         {

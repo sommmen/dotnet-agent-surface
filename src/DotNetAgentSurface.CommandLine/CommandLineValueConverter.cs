@@ -13,6 +13,12 @@ internal static class CommandLineValueConverter
 
     public static bool TryGetCollectionElementType(Type type, out Type elementType)
     {
+        if (DotNetAgentSurface.Core.OperationTypeNames.IsJsonDocumentType(type))
+        {
+            elementType = typeof(object);
+            return false;
+        }
+
         if (type.IsArray)
         {
             elementType = type.GetElementType()!;

@@ -9,6 +9,8 @@ namespace DotNetAgentSurface.Core;
 /// </summary>
 public static class OperationTypeNames
 {
+    private const int MaxDepth = 8;
+
     private static readonly Dictionary<Type, string> Keywords = new()
     {
         [typeof(bool)] = "bool",
@@ -37,13 +39,17 @@ public static class OperationTypeNames
     public static string Format(Type type)
     {
         Guard.ThrowIfNull(type);
+        return Format(type, [], 0);
+    }
 
+    private static string Format(Type type, HashSet<Type> active, int depth)
+    {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
         {
-            return IsJson(underlying) ? "json" : Format(underlying) + "?";
+            return IsJsonDocumentType(underlying) ? "json" : Format(underlying, active, depth) + "?";
         }
 
-        if (IsJson(type))
+        if (IsJsonDocumentType(type))
         {
             return "json";
         }
@@ -53,36 +59,50 @@ public static class OperationTypeNames
             return keyword;
         }
 
-        if (type.IsArray)
+        if (depth >= MaxDepth || !active.Add(type))
         {
-            return Format(type.GetElementType()!) + "[]";
+            return Fallback(type);
         }
 
-        if (TryGetDictionaryTypes(type, out var key, out var value))
+        try
         {
-            return $"Dictionary<{Format(key)}, {Format(value)}>";
-        }
-
-        if (TryGetSequenceElementType(type, out var element))
-        {
-            return Format(element) + "[]";
-        }
-
-        if (type.IsGenericType)
-        {
-            var name = type.Name;
-            var tick = name.IndexOf('`');
-            if (tick >= 0)
+            if (type.IsArray)
             {
-                name = name[..tick];
+                return Format(type.GetElementType()!, active, depth + 1) + "[]";
             }
 
-            return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(Format))}>";
-        }
+            if (TryGetDictionaryTypes(type, out var key, out var value))
+            {
+                return $"Dictionary<{Format(key, active, depth + 1)}, {Format(value, active, depth + 1)}>";
+            }
 
-        return type.Name;
+            if (TryGetSequenceElementType(type, out var element))
+            {
+                return Format(element, active, depth + 1) + "[]";
+            }
+
+            if (type.IsGenericType)
+            {
+                return $"{SimpleName(type)}<{string.Join(", ", type.GetGenericArguments().Select(argument => Format(argument, active, depth + 1)))}>";
+            }
+
+            return type.Name;
+        }
+        finally
+        {
+            active.Remove(type);
+        }
     }
 
+    private static string Fallback(Type type) =>
+        type != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ? "json" : SimpleName(type);
+
+    private static string SimpleName(Type type)
+    {
+        var name = type.Name;
+        var tick = name.IndexOf('`');
+        return tick >= 0 ? name[..tick] : name;
+    }
     /// <summary>
     /// Formats <paramref name="parameter"/>: <c>json (Model)</c> when <see cref="OperationParameterDescriptor.SchemaType"/> is
     /// set, otherwise the formatted <see cref="OperationParameterDescriptor.ParameterType"/>.
@@ -93,9 +113,34 @@ public static class OperationTypeNames
         return parameter.SchemaType is { } schemaType ? $"json ({Format(schemaType)})" : Format(parameter.ParameterType);
     }
 
-    private static bool IsJson(Type type) =>
-        type == typeof(JsonElement) || type == typeof(JsonNode) || type == typeof(JsonObject) || type == typeof(JsonArray) || type == typeof(JsonDocument);
+    /// <summary>
+    /// Returns whether <paramref name="type"/> is a JSON document object model that holds one arbitrary JSON value:
+    /// <see cref="JsonElement"/>, <see cref="JsonDocument"/>, any <see cref="JsonNode"/> (including <see cref="JsonObject"/>,
+    /// <see cref="JsonArray"/> and <see cref="JsonValue"/>), or any Newtonsoft.Json <c>JToken</c> subclass such as
+    /// <c>JObject</c>, <c>JArray</c> and <c>JValue</c> (matched by name, so no Newtonsoft.Json reference is needed).
+    /// A <see cref="Nullable{T}"/> wrapper is ignored. Such types are rendered as <c>json</c> and described by a schema
+    /// that accepts any JSON value rather than reflecting over their CLR members.
+    /// </summary>
+    public static bool IsJsonDocumentType(Type type)
+    {
+        Guard.ThrowIfNull(type);
 
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(JsonElement) || type == typeof(JsonDocument) || typeof(JsonNode).IsAssignableFrom(type))
+        {
+            return true;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.FullName == "Newtonsoft.Json.Linq.JToken")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private static bool TryGetDictionaryTypes(Type type, out Type key, out Type value)
     {
         foreach (var candidate in type.IsInterface ? [type, .. type.GetInterfaces()] : type.GetInterfaces().Prepend(type))

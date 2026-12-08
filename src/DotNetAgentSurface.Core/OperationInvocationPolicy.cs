@@ -52,6 +52,12 @@ public sealed record OperationInvocationContext(ClaimsPrincipal? Principal = nul
     public string? OutputFormat { get; init; }
 
     /// <summary>
+    /// Gets whether the caller asked operations that wrap an HTTP exchange to include the response headers in their result.
+    /// The command-line adapter sets it from <c>--headers</c>.
+    /// </summary>
+    public bool IncludeResponseHeaders { get; init; }
+
+    /// <summary>
     /// Gets the request-scoped service provider. When set, it resolves operation targets and ambient parameters instead of
     /// the invoker's root provider, so scoped services work.
     /// </summary>

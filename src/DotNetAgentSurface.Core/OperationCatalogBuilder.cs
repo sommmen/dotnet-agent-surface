@@ -148,7 +148,8 @@ public sealed class OperationCatalogBuilder
             new OperationHints(options.Title, options.ReadOnly, options.Destructive, options.Idempotent, options.OpenWorld),
             resolvesFromDocumentation ? options.DocumentationMethod : null,
             resolvesFromDocumentation ? options.FallbackDescription : null,
-            options.ExpandedParameters));
+            options.ExpandedParameters,
+            options.ParameterSchemaTypes));
         return this;
     }
 
@@ -223,6 +224,13 @@ public sealed class OperationRegistrationOptions
     /// stays flat. A member is required when it is non-nullable and has no default value.
     /// </summary>
     public List<string> ExpandedParameters { get; } = [];
+
+    /// <summary>
+    /// Declared model types of JSON-valued parameters, keyed by method parameter name (for example <c>body</c> mapped to the
+    /// request model of an API Explorer endpoint). They surface as <see cref="OperationParameterDescriptor.SchemaType"/>.
+    /// A key that names no parameter makes registration throw <see cref="OperationCatalogException"/>.
+    /// </summary>
+    public Dictionary<string, Type> ParameterSchemaTypes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Returns whether a parameter of <paramref name="type"/> can be listed in <see cref="ExpandedParameters"/>: a concrete,

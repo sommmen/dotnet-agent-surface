@@ -8,11 +8,20 @@ namespace DotNetAgentSurface.Core;
 /// <summary>
 /// Generates the JSON Schema for an operation's inputs with <see cref="AIJsonUtilities"/>, the same generator the
 /// ModelContextProtocol SDK uses for <c>McpServerTool</c>, so schemas match it for the same method and
-/// <see cref="JsonSerializerOptions"/>. Ambient (host-injected) parameters are excluded.
+/// <see cref="JsonSerializerOptions"/>. Ambient (host-injected) parameters are excluded. Generation never fails: a
+/// model too deep for <see cref="JsonSerializerOptions.MaxDepth"/> is described to a bounded depth, a JSON document
+/// type such as <see cref="JsonElement"/> or Newtonsoft's <c>JObject</c> is described as any JSON value, and a type that
+/// still cannot be described becomes <c>{}</c> without losing the operation's other parameters.
 /// </summary>
 public sealed class OperationSchemaGenerator
 {
+    private const int FallbackMaxDepth = 256;
+    private const int MaxSchemaNesting = 8;
+
+    private static readonly JsonDocumentOptions DocumentOptions = new() { MaxDepth = 2 * FallbackMaxDepth };
+
     private readonly JsonSerializerOptions _serializerOptions;
+    private readonly Lazy<JsonSerializerOptions> _deepOptions;
 
     /// <param name="serializerOptions">
     /// The options that drive property naming, converters and ignore rules. They should be the options the invoker uses
@@ -22,6 +31,12 @@ public sealed class OperationSchemaGenerator
     {
         _serializerOptions = serializerOptions ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
         _serializerOptions.MakeReadOnly(populateMissingResolver: true);
+        _deepOptions = new Lazy<JsonSerializerOptions>(() =>
+        {
+            var deep = new JsonSerializerOptions(_serializerOptions) { MaxDepth = FallbackMaxDepth };
+            deep.MakeReadOnly(populateMissingResolver: true);
+            return deep;
+        });
     }
 
     public JsonDocument GenerateInputSchema(OperationDescriptor operation)
@@ -36,35 +51,78 @@ public sealed class OperationSchemaGenerator
             IncludeParameter = parameter => parameter.Name is null || !ambient.Contains(parameter.Name),
         };
 
-        var schema = AIJsonUtilities.CreateFunctionJsonSchema(
-            operation.Method,
-            title: string.Empty,
-            description: string.Empty,
-            serializerOptions: _serializerOptions,
-            inferenceOptions: inference);
-
-        if (JsonNode.Parse(schema.GetRawText()) is JsonObject root
-            && root["properties"] is JsonObject properties)
+        var root = CreateFunctionSchema(operation, inference);
+        if (root["properties"] is not JsonObject properties)
         {
-            if (operation.Expansions.Count > 0)
-            {
-                Flatten(operation, root, properties, inference);
-            }
-
-            foreach (var parameter in operation.Parameters)
-            {
-                if (!string.IsNullOrWhiteSpace(parameter.Description)
-                    && properties[parameter.Name] is JsonObject property
-                    && !property.ContainsKey("description"))
-                {
-                    property["description"] = parameter.Description;
-                }
-            }
-
             return JsonDocument.Parse(root.ToJsonString());
         }
 
-        return JsonDocument.Parse(schema.GetRawText());
+        if (operation.Expansions.Count > 0)
+        {
+            Flatten(operation, root, properties, inference);
+        }
+
+        foreach (var parameter in operation.Parameters.Where(static parameter => parameter.SchemaType is not null && !parameter.IsAmbient))
+        {
+            if (properties.ContainsKey(parameter.Name))
+            {
+                properties[parameter.Name] = CreateSchema(parameter.SchemaType!, parameter.Description, hasDefaultValue: false, defaultValue: null, inference, parameter.Name);
+            }
+        }
+
+        foreach (var parameter in operation.Parameters.Where(static parameter => parameter.SchemaType is null && parameter.ExpandedFrom is null && !parameter.IsAmbient
+            && OperationTypeNames.IsJsonDocumentType(parameter.ParameterType)))
+        {
+            if (properties.ContainsKey(parameter.Name))
+            {
+                properties[parameter.Name] = AnyJson(parameter.Description);
+            }
+        }
+
+        foreach (var parameter in operation.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(parameter.Description)
+                && properties[parameter.Name] is JsonObject property
+                && !property.ContainsKey("description"))
+            {
+                property["description"] = parameter.Description;
+            }
+        }
+
+        return JsonDocument.Parse(root.ToJsonString());
+    }
+
+    private JsonObject CreateFunctionSchema(OperationDescriptor operation, AIJsonSchemaCreateOptions inference)
+    {
+        try
+        {
+            var schema = AIJsonUtilities.CreateFunctionJsonSchema(
+                operation.Method,
+                title: string.Empty,
+                description: string.Empty,
+                serializerOptions: _serializerOptions,
+                inferenceOptions: inference);
+            if (JsonNode.Parse(schema.GetRawText(), documentOptions: DocumentOptions) is JsonObject parsed)
+            {
+                return parsed;
+            }
+        }
+        catch (Exception exception) when (IsSchemaFailure(exception))
+        {
+        }
+
+        var properties = new JsonObject();
+        var required = new JsonArray();
+        foreach (var parameter in operation.Parameters.Where(static parameter => !parameter.IsAmbient))
+        {
+            properties[parameter.Name] = CreateMemberSchema(parameter, inference);
+            if (parameter.IsRequired)
+            {
+                required.Add(parameter.Name);
+            }
+        }
+
+        return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = required };
     }
 
     // Rebuilds the properties in operation.Parameters order so an expanded parameter's members take its place.
@@ -84,15 +142,7 @@ public sealed class OperationSchemaGenerator
             }
             else
             {
-                var hasDefault = parameter.IsOptional && parameter.DefaultValue is not null;
-                var member = AIJsonUtilities.CreateJsonSchema(
-                    parameter.ParameterType,
-                    description: parameter.Description,
-                    hasDefaultValue: hasDefault,
-                    defaultValue: hasDefault ? parameter.DefaultValue : null,
-                    serializerOptions: _serializerOptions,
-                    inferenceOptions: inference);
-                properties[parameter.Name] = JsonNode.Parse(member.GetRawText());
+                properties[parameter.Name] = CreateMemberSchema(parameter, inference);
             }
 
             if (parameter.IsRequired)
@@ -103,4 +153,133 @@ public sealed class OperationSchemaGenerator
 
         root["required"] = required;
     }
+
+    private JsonNode CreateMemberSchema(OperationParameterDescriptor parameter, AIJsonSchemaCreateOptions inference)
+    {
+        var hasDefault = parameter.IsOptional && parameter.DefaultValue is not null;
+        return CreateSchema(parameter.ParameterType, parameter.Description, hasDefault, hasDefault ? parameter.DefaultValue : null, inference, parameter.Name);
+    }
+
+    private JsonNode CreateSchema(Type type, string? description, bool hasDefaultValue, object? defaultValue, AIJsonSchemaCreateOptions inference, string propertyName)
+    {
+        if (OperationTypeNames.IsJsonDocumentType(type))
+        {
+            return AnyJson(description);
+        }
+
+        try
+        {
+            return Create(_serializerOptions, prune: false);
+        }
+        catch (Exception exception) when (IsSchemaFailure(exception))
+        {
+        }
+
+        try
+        {
+            return Create(_deepOptions.Value, prune: true);
+        }
+        catch (Exception exception) when (IsSchemaFailure(exception))
+        {
+            return AnyJson(description);
+        }
+
+        JsonNode Create(JsonSerializerOptions options, bool prune)
+        {
+            var schema = AIJsonUtilities.CreateJsonSchema(
+                type,
+                description: description,
+                hasDefaultValue: hasDefaultValue,
+                defaultValue: defaultValue,
+                serializerOptions: options,
+                inferenceOptions: inference);
+            var node = JsonNode.Parse(schema.GetRawText(), documentOptions: DocumentOptions)!;
+            RebaseReferences(node, "#/properties/" + propertyName.Replace("~", "~0").Replace("/", "~1"));
+            return prune ? Prune(node, 0) : node;
+        }
+    }
+
+    // A schema embedded under properties/<name> keeps its own root-relative $ref pointers valid only after this rebasing.
+    private static void RebaseReferences(JsonNode? node, string prefix)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var pair in obj.ToArray())
+                {
+                    if (pair.Key == "$ref" && pair.Value is JsonValue value && value.TryGetValue<string>(out var reference) && reference.StartsWith("#", StringComparison.Ordinal))
+                    {
+                        obj[pair.Key] = prefix + reference.Substring(1);
+                    }
+                    else
+                    {
+                        RebaseReferences(pair.Value, prefix);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                {
+                    RebaseReferences(item, prefix);
+                }
+
+                break;
+        }
+    }
+
+    private static JsonObject AnyJson(string? description)
+    {
+        var schema = new JsonObject();
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            schema["description"] = description;
+        }
+
+        return schema;
+    }
+
+    private static JsonNode Prune(JsonNode node, int level)
+    {
+        if (node is not JsonObject schema)
+        {
+            return node;
+        }
+
+        if (level >= MaxSchemaNesting)
+        {
+            return new JsonObject();
+        }
+
+        if (schema["properties"] is JsonObject properties)
+        {
+            foreach (var pair in properties.ToArray())
+            {
+                properties[pair.Key] = pair.Value is null ? null : Prune(pair.Value, level + 1);
+            }
+        }
+
+        foreach (var key in new[] { "items", "additionalProperties", "not" })
+        {
+            if (schema[key] is JsonObject child)
+            {
+                schema[key] = Prune(child, level + 1);
+            }
+        }
+
+        foreach (var key in new[] { "anyOf", "oneOf", "allOf", "prefixItems" })
+        {
+            if (schema[key] is JsonArray branches)
+            {
+                for (var index = 0; index < branches.Count; index++)
+                {
+                    branches[index] = branches[index] is { } branch ? Prune(branch, key == "prefixItems" ? level + 1 : level) : null;
+                }
+            }
+        }
+
+        return schema;
+    }
+
+    private static bool IsSchemaFailure(Exception exception) => exception is not (OutOfMemoryException or StackOverflowException);
 }

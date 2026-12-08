@@ -73,6 +73,13 @@ public sealed class AspNetCoreApiExplorerOptions
     /// </summary>
     public bool FailOnErrorStatus { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets the directory that receives response bodies that are not text or JSON (PDFs, images, archives, other
+    /// binary content). Defaults to <c>dotnet-agent-surface/artifacts</c> under <see cref="Path.GetTempPath"/>; the directory is created
+    /// when missing. The result then carries <see cref="AspNetCoreEndpointResponse.BodyFile"/> instead of a body.
+    /// </summary>
+    public string? ArtifactDirectory { get; set; }
+
     /// <summary>Gets or sets a callback that adds a caller-facing hint to a failed response, or returns <see langword="null"/> for none.</summary>
     public Func<AspNetCoreEndpointResponse, string?>? DescribeFailure { get; set; }
 

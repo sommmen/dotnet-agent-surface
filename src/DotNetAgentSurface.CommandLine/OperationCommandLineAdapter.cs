@@ -27,7 +27,7 @@ namespace DotNetAgentSurface.CommandLine;
 /// not string-like; <c>string</c>, <c>char</c>, <c>Guid</c> and enum parameters receive the text verbatim.
 /// </para>
 /// <para>
-/// <b>Global flags</b> (<c>--output</c>/<c>--format</c>, <c>--fields</c>, <c>--full</c>, <c>--confirm</c>,
+/// <b>Global flags</b> (<c>--output</c>/<c>--format</c>, <c>--fields</c>, <c>--full</c>, <c>--headers</c>, <c>--confirm</c>,
 /// <c>--yes</c>, and host-declared <see cref="CommandLineGlobalOption"/>s) are recognized before the operation
 /// name, and after it only when the operation does not declare a parameter with that name.
 /// </para>
@@ -38,6 +38,8 @@ namespace DotNetAgentSurface.CommandLine;
 /// </remarks>
 public sealed class OperationCommandLineAdapter
 {
+    private const int MaxTypeNameDepth = 8;
+
     private static readonly string[] OutputKeys = ["output", "format"];
 
     private readonly OperationCatalog _catalog;
@@ -208,6 +210,7 @@ public sealed class OperationCommandLineAdapter
 
         lines.Add("  --fields <name,...>");
         lines.Add("  --full");
+        lines.Add("  --headers");
         lines.Add("  --confirm");
         lines.Add("  --yes");
         lines.AddRange((globalOptions ?? []).Select(static option =>
@@ -388,7 +391,7 @@ public sealed class OperationCommandLineAdapter
             inputs,
             cancellationToken,
             confirmation,
-            WithSurface(invocationContext ?? _invocationContext, state.OutputFormat)).ConfigureAwait(false);
+            WithSurface(invocationContext ?? _invocationContext, state.OutputFormat, state.Headers)).ConfigureAwait(false);
 
         if (!invocation.Succeeded)
         {
@@ -431,10 +434,10 @@ public sealed class OperationCommandLineAdapter
         return CommandLineExecutionResult.Success(renderer.Render(projection));
     }
 
-    private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat) =>
+    private static OperationInvocationContext WithSurface(OperationInvocationContext? context, string? outputFormat, bool includeResponseHeaders) =>
         context is null
-            ? new OperationInvocationContext { Surface = AgentSurface.Cli, OutputFormat = outputFormat }
-            : context with { Surface = AgentSurface.Cli, OutputFormat = outputFormat ?? context.OutputFormat };
+            ? new OperationInvocationContext { Surface = AgentSurface.Cli, OutputFormat = outputFormat, IncludeResponseHeaders = includeResponseHeaders }
+            : context with { Surface = AgentSurface.Cli, OutputFormat = outputFormat ?? context.OutputFormat, IncludeResponseHeaders = includeResponseHeaders || context.IncludeResponseHeaders };
 
     private static string? UnsupportedTextProjection(GlobalState state)
     {
@@ -509,7 +512,7 @@ public sealed class OperationCommandLineAdapter
 
     private static bool IsValueTakingBuiltin(string key) => key is "output" or "format" or "fields";
 
-    private static bool IsBooleanBuiltin(string key) => key is "full" or "confirm" or "yes";
+    private static bool IsBooleanBuiltin(string key) => key is "full" or "headers" or "confirm" or "yes";
 
     /// <summary>Applies a global flag; <paramref name="index"/> is advanced past a consumed value. Returns false when the flag is not global.</summary>
     private bool TryApplyGlobal(string name, string? inlineValue, string[] args, ref int index, GlobalState state)
@@ -570,6 +573,9 @@ public sealed class OperationCommandLineAdapter
             {
                 case "full":
                     state.Full = ClaimSwitch(display, state.Full, enabled);
+                    break;
+                case "headers":
+                    state.Headers = ClaimSwitch(display, state.Headers, enabled);
                     break;
                 case "confirm":
                     state.Confirm = ClaimSwitch(display, state.Confirm, enabled);
@@ -767,7 +773,7 @@ public sealed class OperationCommandLineAdapter
     }
 
     private IEnumerable<string> GlobalFlagNames() =>
-        new[] { "--output", "--format", "--fields", "--full", "--confirm", "--yes", "--help", "-h" }
+        new[] { "--output", "--format", "--fields", "--full", "--headers", "--confirm", "--yes", "--help", "-h" }
             .Concat(_options.GlobalOptions.Select(static option => "--" + option.FlagName));
 
     private sealed class GlobalState
@@ -779,6 +785,9 @@ public sealed class OperationCommandLineAdapter
         public IReadOnlyList<string>? Fields { get; set; }
 
         public bool Full { get; set; }
+
+        public bool Headers { get; set; }
+
         public bool Confirm { get; set; }
 
         public bool Yes { get; set; }
@@ -957,7 +966,7 @@ public sealed class OperationCommandLineAdapter
         var commandPath = string.Join(" ", OperationCatalog.GetCategorySegments(operation.Category).Append(OperationNaming.ToKebabCase(operation.Name)));
         var usage = string.Join(" ", parameters.Select(parameter =>
         {
-            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter.ParameterType)}>")}";
+            var text = $"--{OperationNaming.ToKebabCase(parameter.Name)}{(CommandLineValueConverter.IsBoolean(parameter.ParameterType) ? string.Empty : $" <{FriendlyTypeName(parameter)}>")}";
             return IsRequired(parameter) ? text : $"[{text}]";
         }));
         var lines = new List<string>
@@ -992,7 +1001,7 @@ public sealed class OperationCommandLineAdapter
     {
         var flag = $"--{OperationNaming.ToKebabCase(parameter.Name)}";
         var isBoolean = CommandLineValueConverter.IsBoolean(parameter.ParameterType);
-        var text = isBoolean ? $"  {flag} [true|false]" : $"  {flag} <{FriendlyTypeName(parameter.ParameterType, detailed: true)}>";
+        var text = isBoolean ? $"  {flag} [true|false]" : $"  {flag} <{FriendlyTypeName(parameter, detailed: true)}>";
         var traits = new List<string> { IsRequired(parameter) ? "required" : "optional" };
         if (parameter.IsOptional && parameter.DefaultValue is not null && parameter.DefaultValue is not DBNull)
         {
@@ -1016,6 +1025,7 @@ public sealed class OperationCommandLineAdapter
             "  --output <toon|json> (alias: --format)",
             "  --fields <name,...>",
             "  --full",
+            "  --headers",
             "  --confirm",
             "  --yes (requires --confirm for dangerous operations)",
             "  --help, -h",
@@ -1026,7 +1036,37 @@ public sealed class OperationCommandLineAdapter
         return string.Join("\n", lines);
     }
 
-    private static string FriendlyTypeName(Type type, bool detailed = false)
+    private static string FriendlyTypeName(OperationParameterDescriptor parameter, bool detailed = false)
+    {
+        try
+        {
+            return DescribeParameterType(parameter, detailed);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return "json";
+        }
+    }
+
+    private static string DescribeParameterType(OperationParameterDescriptor parameter, bool detailed)
+    {
+        if (parameter.SchemaType is not { } schemaType)
+        {
+            return FriendlyTypeName(parameter.ParameterType, detailed);
+        }
+
+        var name = OperationTypeNames.Format(parameter);
+        if (!detailed)
+        {
+            return name;
+        }
+
+        var model = CommandLineValueConverter.TryGetCollectionElementType(schemaType, out var element) ? element : schemaType;
+        var properties = DescribeProperties(Nullable.GetUnderlyingType(model) ?? model);
+        return properties.Length > 0 ? $"{name[..^1]}: {string.Join(", ", properties)})" : name;
+    }
+
+    private static string FriendlyTypeName(Type type, bool detailed = false, int depth = 0)
     {
         var target = Nullable.GetUnderlyingType(type) ?? type;
         if (target == typeof(bool))
@@ -1057,9 +1097,14 @@ public sealed class OperationCommandLineAdapter
             return "string";
         }
 
+        if (OperationTypeNames.IsJsonDocumentType(target))
+        {
+            return "json";
+        }
+
         if (CommandLineValueConverter.TryGetCollectionElementType(target, out var element))
         {
-            var elementName = FriendlyTypeName(element);
+            var elementName = depth >= MaxTypeNameDepth ? "json" : FriendlyTypeName(element, depth: depth + 1);
             if (element.IsEnum || (Nullable.GetUnderlyingType(element)?.IsEnum ?? false))
             {
                 elementName = $"({elementName})";
@@ -1068,9 +1113,9 @@ public sealed class OperationCommandLineAdapter
             return elementName + "[]" + (detailed ? " (repeatable)" : string.Empty);
         }
 
-        if (target == typeof(object) || target == typeof(JsonElement) || target.FullName == "System.Text.Json.Nodes.JsonNode")
+        if (target == typeof(object) || target == typeof(JsonElement) || target == typeof(JsonDocument) || typeof(System.Text.Json.Nodes.JsonNode).IsAssignableFrom(target))
         {
-            return "JSON";
+            return "json";
         }
 
         if (typeof(System.Collections.IDictionary).IsAssignableFrom(target)
@@ -1079,14 +1124,15 @@ public sealed class OperationCommandLineAdapter
             return "object (JSON map)";
         }
 
-        var properties = detailed
-            ? target.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
-                .Select(static property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
-                .ToArray()
-            : [];
+        var properties = detailed ? DescribeProperties(target) : [];
         return properties.Length > 0 ? $"object (JSON: {string.Join(", ", properties)})" : "object (JSON)";
     }
+
+    private static string[] DescribeProperties(Type type) =>
+        type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
+            .Select(static property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
+            .ToArray();
     /// <summary>
     /// A single level of the category tree: operations reachable directly at this level (keyed by name and by
     /// each alias, case-insensitively) plus nested category nodes (keyed by category segment, case-insensitively).

@@ -31,12 +31,36 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Fixed
+
+- `--help`, skill generation and `OperationTypeNames.Format` no longer overflow the stack on a `Newtonsoft.Json.Linq.JObject` (or any self-referencing sequence/dictionary type) parameter. JSON document types now render as `json` and are never listed as a model; the new public `OperationTypeNames.IsJsonDocumentType(Type)` recognises `JsonElement`, `JsonDocument`, `JsonNode` and its subclasses, and Newtonsoft `JToken` subclasses by name (no Newtonsoft.Json dependency). A JSON document type is a single CLI value, never a repeatable collection, and ASP.NET Core API Explorer records no `SchemaType` for it.
+- Input schema generation no longer throws `The depth of the generated JSON schema exceeds the JsonSerializerOptions.MaxDepth setting` for deep request models: it retries with a larger `MaxDepth` and prunes the schema to 8 levels (deeper parts become `{}`), a model that still cannot be described becomes `{}` without losing the operation's other parameters, and a JSON document parameter (`JsonElement`, `JObject`) is described as any JSON value instead of its CLR members. Cyclic models keep their `$ref` cycle. Skill `generate` and the CLI help degrade a single operation or parameter to `json` or an empty object schema instead of failing the whole run.
+
+### Added (endpoint opt-out)
+
+- `AgentSurfaceIgnoreAttribute` excludes a controller, action, or minimal API endpoint (`.WithMetadata(new AgentSurfaceIgnoreAttribute())`) from `AddFromApiExplorer`, whatever `Include` returns.
+
+### Added (response headers and binary bodies)
+
+- `--headers` is a new built-in boolean CLI flag (default off). It sets the new `OperationInvocationContext.IncludeResponseHeaders` property, and ASP.NET Core API operations then add a `Headers` object to the result. It is listed in `--help` and in the generated skill's global flags.
+- `AspNetCoreEndpointResponse` gains `Headers` (`IReadOnlyDictionary<string, string>`, always populated, case-insensitive, multi-values joined with `, `), `IncludeHeaders`, `BodyFile` and `ContentLength`. The `(StatusCode, ContentType, Body)` constructor is unchanged, and JSON results serialize as before unless `--headers` is passed.
+- `AspNetCoreApiExplorerOptions.ArtifactDirectory` (default `%TEMP%/dotnet-agent-surface/artifacts`). A response body that is not text or JSON is no longer decoded as a garbled UTF-8 string: it is written to that directory and the result carries `BodyFile`, `ContentType` and `ContentLength` instead of `Body`.
+
+### Changed (nested output projection)
+
+- `--full` now keeps every column of every list item at every depth, not just untruncated strings. `--fields` addresses nested lists: `items.id,items.name` matches a list by the suffix of its property path (`Body.items`), several lists can be addressed at once, and plain names apply to the primary list (the top-level list, otherwise the shallowest list of objects). Object results without any list select top-level properties. Unknown fields and unknown collection paths still exit 2. Previously an ASP.NET Core result such as `{ StatusCode, Body: { items, totalCount } }` was always trimmed to 4 columns per item with no way to widen it.
+
 ### Breaking changes (skill schemas and MCP tool names for same-named operations)
 
 - Skill `generate` and `check` no longer throw `An item with the same key has already been added` when two categories contain an operation with the same name (for example `api country get` and `api order get`). `references/schemas.json` is keyed by the full command path (`api country get`) instead of the bare name, and the unsharded command index and `commands.md` headings show the full command path. **Migration:** regenerate committed skills; consumers of `schemas.json` look schemas up by command path.
 - Sharded skills now split schemas like commands: `references/schemas/<category-slug>.json` next to each `references/commands/<category-slug>.md`, which links to it. `references/schemas.json` is only written for unsharded skills and is deleted by `generate` (and reported stale by `check`) once a skill is sharded. **Migration:** regenerate; read schemas from the category file.
 - MCP: when an operation name occurs in more than one category, each of those tools is named after its full command path joined with `_` (`api_country_get`), because MCP tool names must be unique. Unambiguous names are unchanged. `McpOperationAdapter.GetToolName(operation)` returns the tool name; `OperationCatalog.GetCommandPath(operation)` returns the command path.
 
+### Added and changed (type names)
+
+- `OperationTypeNames.Format(Type)` and `Format(OperationParameterDescriptor)` render C#-style type names. `OperationParameterDescriptor.SchemaType` is the declared model type behind a JSON-valued input, set through `OperationRegistrationOptions.ParameterSchemaTypes` (parameter name to model type). The input schema of such a parameter is the model's JSON schema.
+- ASP.NET Core API Explorer operations fill `SchemaType` for the request body and for complex query inputs, so help shows `--body <json (CountryMutateModel)>` and lists the model's properties, and the skill shows `(json (CountryMutateModel))`.
+- Skill command references now print C# type names such as `string`, `int?` and `string[]` instead of `String`, `Nullable`1` and `List`1`. **Migration:** regenerate committed skills. The CLI help word for JSON-valued flags is lowercase `json` instead of `JSON`.
 ### Added (ASP.NET Core pipeline mode and catalog shaping)
 
 - Inputs that API Explorer reports more than once under the same name (case-insensitive) collapse into one input. A route parameter also bound from the query (`{storeId}` plus a `[FromQuery]` model's `StoreId`) keeps routing and sends its value to the query once. A query key bound by both a model property and a parameter (`CategoryIds` and `Guid[]? categoryIds`) is sent once; its type is the shared type, the array when one type is the array of the other, and JSON otherwise.

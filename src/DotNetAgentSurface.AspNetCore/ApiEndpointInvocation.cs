@@ -24,13 +24,97 @@ internal abstract class ApiEndpointTarget
 {
     public abstract Task<AspNetCoreEndpointResponse> SendAsync(ApiEndpointRequest request, CancellationToken cancellationToken);
 
-    protected static async Task<AspNetCoreEndpointResponse> ReadResponseAsync(HttpResponse response, MemoryStream body, CancellationToken cancellationToken)
+    protected static async Task<AspNetCoreEndpointResponse> ReadResponseAsync(HttpResponse response, MemoryStream body, AspNetCoreApiExplorerOptions options, CancellationToken cancellationToken)
     {
-        body.Position = 0;
-        using var reader = new StreamReader(body, Encoding.UTF8, leaveOpen: true);
-        var text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, text);
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, values) in response.Headers)
+        {
+            headers[name] = string.Join(", ", values.ToArray());
+        }
+
+        if (IsText(response.ContentType, body.Length))
+        {
+            body.Position = 0;
+            using var reader = new StreamReader(body, Encoding.UTF8, leaveOpen: true);
+            var text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, text) { Headers = headers };
+        }
+
+        var file = await WriteArtifactAsync(response, body, options, cancellationToken).ConfigureAwait(false);
+        return new AspNetCoreEndpointResponse(response.StatusCode, response.ContentType, string.Empty)
+        {
+            Headers = headers,
+            BodyFile = file,
+            ContentLength = body.Length,
+        };
     }
+
+    private static readonly HashSet<string> TextSubtypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "json", "xml", "javascript", "x-www-form-urlencoded", "yaml", "x-yaml", "csv", "html", "problem+json",
+    };
+
+    private static readonly string[] TextSubtypeSuffixes = ["+json", "+xml", "+yaml"];
+
+    internal static bool IsText(string? contentType, long length)
+    {
+        if (length == 0 || string.IsNullOrWhiteSpace(contentType))
+        {
+            return true;
+        }
+
+        var mediaType = contentType.Split(';')[0].Trim();
+        if (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var slash = mediaType.IndexOf('/');
+        var subtype = slash < 0 ? mediaType : mediaType[(slash + 1)..];
+        return TextSubtypes.Contains(subtype)
+            || TextSubtypeSuffixes.Any(suffix => subtype.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+    }
+    private static async Task<string> WriteArtifactAsync(HttpResponse response, MemoryStream body, AspNetCoreApiExplorerOptions options, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetFullPath(options.ArtifactDirectory ?? Path.Combine(Path.GetTempPath(), "dotnet-agent-surface", "artifacts"));
+        Directory.CreateDirectory(directory);
+        var prefix = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid().ToString("N")[..8]}";
+        var name = ContentDispositionFileName(response) is { Length: > 0 } fileName
+            ? $"{prefix}-{fileName}"
+            : prefix + ExtensionFor(response.ContentType);
+        var path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, body.ToArray(), cancellationToken).ConfigureAwait(false);
+        return path;
+    }
+
+    private static string? ContentDispositionFileName(HttpResponse response)
+    {
+        if (!System.Net.Http.Headers.ContentDispositionHeaderValue.TryParse(response.Headers.ContentDisposition.ToString(), out var disposition))
+        {
+            return null;
+        }
+
+        var raw = (disposition.FileNameStar ?? disposition.FileName)?.Trim('"');
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var name = Path.GetFileName(raw.Replace('\\', '/'));
+        var cleaned = string.Concat(name.Select(static character => Array.IndexOf(Path.GetInvalidFileNameChars(), character) >= 0 ? '_' : character)).Trim('.', ' ');
+        return cleaned.Length == 0 ? null : cleaned;
+    }
+
+    private static string ExtensionFor(string? contentType) => contentType?.Split(';')[0].Trim().ToLowerInvariant() switch
+    {
+        "application/pdf" => ".pdf",
+        "application/zip" => ".zip",
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        "image/gif" => ".gif",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
+        _ => ".bin",
+    };
 }
 
 /// <summary>Calls a route endpoint's request delegate directly, bypassing middleware.</summary>
@@ -71,7 +155,7 @@ internal sealed class DirectEndpointTarget(RouteEndpoint endpoint, IServiceProvi
         }
 
         await endpoint.RequestDelegate!(context).ConfigureAwait(false);
-        return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
+        return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed class RequestBodyDetectionFeature : IHttpRequestBodyDetectionFeature
@@ -130,7 +214,7 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
 
             await pipeline.Value(context).ConfigureAwait(false);
             await context.Response.CompleteAsync().ConfigureAwait(false);
-            return await ReadResponseAsync(context.Response, responseBody, cancellationToken).ConfigureAwait(false);
+            return await ReadResponseAsync(context.Response, responseBody, options, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -307,6 +391,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         return async (inputs, context, ct) => await InvokeAsync(inputs, context, ct);
     }
 
+    /// <summary>Gets the declared model type of each JSON-valued input of the delegate made by <see cref="CreateDelegate"/>, keyed by parameter name.</summary>
+    internal IReadOnlyDictionary<string, Type> SchemaTypes { get; private set; } = new Dictionary<string, Type>();
+
     /// <summary>Creates a delegate for this endpoint that accepts JsonElement parameters and returns AspNetCoreEndpointResponse.</summary>
     internal Delegate CreateDelegate(IList<ApiParameterDescription> parameters, bool typed = false)
     {
@@ -336,6 +423,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         }
 
         _inputs = inputs;
+        SchemaTypes = inputs
+            .Where(static input => input.Type == typeof(JsonElement?) && input.SchemaType is not null)
+            .ToDictionary(static input => input.ParameterName, static input => input.SchemaType!, StringComparer.Ordinal);
         var parameterTypes = inputs
             .Select(static input => input.Type)
             .Append(typeof(OperationInvocationContext))
@@ -448,6 +538,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                 Type = MergeTypes(queries.Select(static input => input.Type)),
                 IsOptional = queries.All(static input => input.IsOptional),
                 DefaultValue = null,
+                SchemaType = queries.Select(static input => input.SchemaType).FirstOrDefault(static type => type is not null),
             });
         }
 
@@ -479,6 +570,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private async Task<AspNetCoreEndpointResponse> InvokeAsync(object?[] inputs, OperationInvocationContext? context, CancellationToken cancellationToken)
     {
         var response = await target.SendAsync(CreateRequest(inputs, context), cancellationToken).ConfigureAwait(false);
+        response = response with { IncludeHeaders = context?.IncludeResponseHeaders == true };
         if (shaping is null)
         {
             return response;
@@ -514,7 +606,11 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     private static string DescribeFailure(AspNetCoreEndpointResponse response, AspNetCoreApiExplorerOptions options)
     {
         var lines = new List<string> { $"HTTP {response.StatusCode} {ReasonPhrases.GetReasonPhrase(response.StatusCode)}".TrimEnd() };
-        if (!string.IsNullOrWhiteSpace(response.Body))
+        if (response.BodyFile is not null)
+        {
+            lines.Add($"The {response.ContentType} body ({response.ContentLength} bytes) was saved to {response.BodyFile}");
+        }
+        else if (!string.IsNullOrWhiteSpace(response.Body))
         {
             lines.Add(response.Body.Trim());
         }
@@ -639,6 +735,8 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     {
         public bool MirrorToQuery { get; init; }
 
+        public Type? SchemaType { get; init; }
+
         public static InvocationInput? Create(ApiParameterDescription parameter, bool typed)
         {
             InvocationInputSource source;
@@ -652,7 +750,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             }
             else if (parameter.Source == BindingSource.Body)
             {
-                return new InvocationInput("body", "body", InvocationInputSource.Body, typeof(JsonElement?), typed && !parameter.IsRequired, null, typed);
+                return new InvocationInput("body", "body", InvocationInputSource.Body, typeof(JsonElement?), typed && !parameter.IsRequired, null, typed) { SchemaType = DeclaredModelType(parameter) };
             }
             else
             {
@@ -661,7 +759,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
 
             if (!typed)
             {
-                return new InvocationInput(parameter.Name, parameter.Name, source, typeof(JsonElement?), false, null, false);
+                return new InvocationInput(parameter.Name, parameter.Name, source, typeof(JsonElement?), false, null, false) { SchemaType = DeclaredModelType(parameter) };
             }
 
             var required = parameter.IsRequired || source == InvocationInputSource.Path;
@@ -670,8 +768,11 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                 && (Nullable.GetUnderlyingType(type) ?? type) == value.GetType()
                 ? value
                 : null;
-            return new InvocationInput(ToParameterName(parameter.Name), parameter.Name, source, type, !required, defaultValue, true);
+            return new InvocationInput(ToParameterName(parameter.Name), parameter.Name, source, type, !required, defaultValue, true) { SchemaType = type == typeof(JsonElement?) ? DeclaredModelType(parameter) : null };
         }
+
+        private static Type? DeclaredModelType(ApiParameterDescription parameter) =>
+            parameter.Type is { } declared && declared != typeof(object) && !OperationTypeNames.IsJsonDocumentType(declared) ? declared : null;
 
         private static Type MapType(Type? declared, bool required)
         {

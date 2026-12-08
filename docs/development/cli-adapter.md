@@ -51,7 +51,9 @@ did-you-mean suggestions.
 A `string` result is written verbatim: never JSON-quoted, projected or truncated.
 `--output` and `--format` also reach the operation: the requested `json` or `toon` is available as
 `IOperationContext.OutputFormat` (`null` when the flag is absent), so an operation that renders its
-own text can honour it. `--fields` and `--full` shape object results only; combined with an operation
+own text can honour it. `--fields` and `--full` shape object results only (`--full` keeps every
+list column and untruncated strings at every depth; `--fields` takes plain names for the primary
+list or dotted paths such as `items.id` for nested lists, see [CLI usage](../cli-usage.md)); combined with an operation
 that returns a string they exit 2 with `--fields is not supported for this operation's text output`
 instead of being silently ignored. Operation errors keep
 their newlines unless `OperationCommandLineOptions.FlattenOperationErrors` is set;
@@ -59,8 +61,11 @@ usage errors stay single-line. `OperationCommandLineOptions.ResultRenderer` rece
 the raw object result. Exit codes: 0 success, 1 operation failure, 2 usage error,
 130 cancellation.
 
-Adapter flags (`--output`, alias `--format`, `--fields`, `--full`, `--confirm`,
+Adapter flags (`--output`, alias `--format`, `--fields`, `--full`, `--headers`, `--confirm`,
 `--yes`) and host-declared global options are global before the operation name.
+`--headers` is a boolean switch like `--full`, but it only sets `OperationInvocationContext.IncludeResponseHeaders`
+for operations that wrap an HTTP exchange; it is not an explicit output format, so a host `ResultRenderer`
+still applies, and text results ignore it.
 After the operation name they are global only when the operation does not declare a
 parameter with the same name, so an operation can own `--output`.
 
@@ -162,7 +167,7 @@ public sealed class TargetInitializer(TargetRegistry registry) : IAgentSessionIn
 - **Commands:** `cli session show` prints the id, the file path and the stored values;
   `cli session clear` deletes the file. `cli session` and `cli skill` without a subcommand exit 2
   with the usage text on stderr (`--help` still exits 0). An operation named `session` takes precedence. Global
-  flags (`--session`, `--output`/`--format`, `--fields`, `--full`, `--confirm`, `--yes` and every
+  flags (`--session`, `--output`/`--format`, `--fields`, `--full`, `--headers`, `--confirm`, `--yes` and every
   `AddGlobalOption`) are accepted before or after `session show|clear` and
   `skill generate|check` (`OperationCommandLineAdapter.RemoveGlobalFlags`); `skill` keeps its own
   `--output` as an alias of `--out-dir`. An unknown trailing flag still exits 2 with the usage

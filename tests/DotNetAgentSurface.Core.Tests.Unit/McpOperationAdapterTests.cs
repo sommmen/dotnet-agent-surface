@@ -32,6 +32,22 @@ public sealed class McpOperationAdapterTests
     }
 
     [Fact]
+    public void GetTools_lists_operations_with_cyclic_deep_and_json_dom_models()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("cyclic", "Takes a cyclic model", (OperationSchemaGeneratorTests.CyclicA model) => 1)
+            .Add("deep", "Takes a deep model", (OperationSchemaGeneratorTests.DeepChain.L0 model) => 1)
+            .Add("patch", "Takes a JSON document", (Newtonsoft.Json.Linq.JObject body) => 1)
+            .Build();
+        var adapter = new McpOperationAdapter(catalog, new OperationInvoker(new SingleServiceProvider(new object())));
+
+        var tools = adapter.GetTools();
+
+        Assert.Equal(["cyclic", "deep", "patch"], tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(3, adapter.CreateServerTools().Count());
+    }
+
+    [Fact]
     public async Task Tool_names_are_qualified_by_category_only_when_an_operation_name_is_ambiguous()
     {
         var catalog = new OperationCatalogBuilder()

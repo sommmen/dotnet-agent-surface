@@ -1,4 +1,5 @@
 using DotNetAgentSurface.CommandLine;
+using Newtonsoft.Json.Linq;
 
 namespace DotNetAgentSurface.Core.Tests.Unit;
 
@@ -190,6 +191,18 @@ public sealed class OperationCommandLineAdapterTests
         Assert.Contains("<category> [<sub-category> ...] --help", help.Output);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_operation_help_renders_a_json_dom_parameter_as_json()
+    {
+        var catalog = OperationCatalog.Discover(typeof(JsonDomOperations));
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(new SingleServiceProvider(new JsonDomOperations())));
+
+        var help = await adapter.ExecuteAsync(["patch", "--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, help.ExitCode);
+        Assert.Contains("--body <json>", help.Output);
+    }
+
     private static OperationCommandLineAdapter CreateAdapter()
     {
         var catalog = OperationCatalog.Discover(typeof(CliOperations));
@@ -212,6 +225,12 @@ public sealed class OperationCommandLineAdapterTests
 
         [AgentOperation("cancel", "Cancels execution")]
         public string Cancel() => throw new OperationCanceledException();
+    }
+
+    private sealed class JsonDomOperations
+    {
+        [AgentOperation("patch", "Patches with a JSON document")]
+        public string Patch(JObject body) => body.ToString();
     }
 
     private sealed class CategoryOperations

@@ -100,7 +100,7 @@ public sealed class CliE2EFindingsTests
         Assert.Contains("--enabled [true|false]", help.Output);
         Assert.Contains("--kind <Alpha|Beta> (required)", help.Output);
         Assert.Contains("--paging <object (JSON: skip, take)> (required)", help.Output);
-        Assert.Contains("--raw <JSON> (required)", help.Output);
+        Assert.Contains("--raw <json> (required)", help.Output);
         Assert.DoesNotContain("IReadOnlyList", help.Output);
         Assert.DoesNotContain("`1", help.Output);
         Assert.DoesNotContain("Paging>", help.Output);

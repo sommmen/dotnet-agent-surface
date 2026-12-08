@@ -232,6 +232,45 @@ public sealed class ApiExplorerRegistrationTests
         Assert.Equal("Invokes ASP.NET Core GET /controller.", catalog.Operations.Single(operation => operation.Name == "aspnet_get_controller").Description);
         Assert.Empty(catalog.DocumentationDiagnostics);
     }
+    [Fact]
+    public async Task Ignores_actions_and_controllers_marked_with_AgentSurfaceIgnore_even_when_include_accepts_them()
+    {
+        await using var app = CreateApplication();
+        app.MapControllers();
+        app.MapGet("/ignored-minimal", () => Results.Ok()).WithMetadata(new AgentSurfaceIgnoreAttribute());
+        app.MapGet("/kept-minimal", () => Results.Ok());
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options => options.Include = _ => true)
+
+            .Build();
+
+        var names = catalog.Operations.Select(operation => operation.Name).ToArray();
+        Assert.Contains("aspnet_get_ignore_sample_kept", names);
+        Assert.Contains("aspnet_get_kept_minimal", names);
+        Assert.DoesNotContain("aspnet_get_ignore_sample_hidden", names);
+        Assert.DoesNotContain("aspnet_get_ignore_sample_hidden_class", names);
+        Assert.DoesNotContain("aspnet_post_ignore_sample_hidden_class", names);
+        Assert.DoesNotContain("aspnet_get_ignored_minimal", names);
+    }
+
+    [Fact]
+    public async Task Ignores_marked_endpoints_in_the_unshaped_overload()
+    {
+        await using var app = CreateApplication();
+        app.MapControllers();
+        app.MapGet("/ignored-minimal", () => Results.Ok()).WithMetadata(new AgentSurfaceIgnoreAttribute());
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        var names = Register(app).Operations.Select(operation => operation.Name).ToArray();
+
+        Assert.Contains("aspnet_get_ignore_sample_kept", names);
+        Assert.DoesNotContain("aspnet_get_ignore_sample_hidden", names);
+        Assert.DoesNotContain("aspnet_get_ignore_sample_hidden_class", names);
+        Assert.DoesNotContain("aspnet_get_ignored_minimal", names);
+    }
+
     private static WebApplication CreateApplication()
     {
         var builder = WebApplication.CreateBuilder();
@@ -276,4 +315,26 @@ public static class DocumentedHandlers
     public static IResult Handle() => Results.Ok();
 
     public static IResult HandleHidden() => Results.Ok();
+}
+
+[ApiController]
+public sealed class IgnoreSampleController : ControllerBase
+{
+    [HttpGet("ignore-sample/kept")]
+    public IActionResult Kept() => Ok();
+
+    [AgentSurfaceIgnore]
+    [HttpGet("ignore-sample/hidden")]
+    public IActionResult Hidden() => Ok();
+}
+
+[ApiController]
+[AgentSurfaceIgnore]
+public sealed class IgnoreSampleClassController : ControllerBase
+{
+    [HttpGet("ignore-sample/hidden-class")]
+    public IActionResult Get() => Ok();
+
+    [HttpPost("ignore-sample/hidden-class")]
+    public IActionResult Post() => Ok();
 }

@@ -162,6 +162,11 @@ public static class OperationCatalogBuilderExtensions
         var categoryNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (description, endpoint, metadata) in registrations)
         {
+            if (metadata.OfType<AgentSurfaceIgnoreAttribute>().Any())
+            {
+                continue;
+            }
+
             if (settings.Include?.Invoke(description) == false)
             {
                 continue;
@@ -201,6 +206,11 @@ public static class OperationCatalogBuilderExtensions
                     registration.DocumentationMethod = handler;
                     registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
                     registration.Category = category;
+                    foreach (var (parameterName, schemaType) in invocation.SchemaTypes)
+                    {
+                        registration.ParameterSchemaTypes[parameterName] = schemaType;
+                    }
+
                     registration.PolicyMetadata.AddRange(metadata);
                     if (settings.UseEndpointAuthorizationPolicy)
                     {
@@ -271,7 +281,7 @@ public static class OperationCatalogBuilderExtensions
 /// <summary>Response returned by an in-process endpoint invocation.</summary>
 /// <param name="StatusCode">The HTTP status code.</param>
 /// <param name="ContentType">The response content type, when set.</param>
-/// <param name="Body">The response body as text.</param>
+/// <param name="Body">The response body as text; empty when the body is binary and was written to <see cref="BodyFile"/>.</param>
 public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentType, [property: JsonIgnore] string Body)
 {
     /// <summary>
@@ -281,13 +291,52 @@ public sealed record AspNetCoreEndpointResponse(int StatusCode, string? ContentT
     [JsonIgnore]
     public JsonElement? Json { get; init; }
 
+    /// <summary>
+    /// Gets every response header, with case-insensitive names. Multiple values of one header are joined with <c>, </c>.
+    /// It is serialized only when <see cref="IncludeHeaders"/> is set, which the CLI does for <c>--headers</c>.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Gets whether the serialized result includes <see cref="Headers"/>.</summary>
+    [JsonIgnore]
+    public bool IncludeHeaders { get; init; }
+
+    /// <summary>
+    /// Gets the full path of the file the body was written to when it is not text or JSON, or <see langword="null"/>
+    /// when the body is text and available as <see cref="Body"/>.
+    /// </summary>
+    [JsonPropertyOrder(2)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BodyFile { get; init; }
+
+    /// <summary>Gets the size in bytes of the file at <see cref="BodyFile"/>; zero when the body is text.</summary>
+    [JsonIgnore]
+    public long ContentLength { get; init; }
+
     /// <summary>Gets whether <see cref="StatusCode"/> is a 2xx status.</summary>
     [JsonIgnore]
     public bool IsSuccessStatusCode => StatusCode is >= 200 and <= 299;
 
+    // Serialized as "Headers" only on request, sorted so output is stable.
+    [JsonInclude]
+    [JsonPropertyName(nameof(Headers))]
+    [JsonPropertyOrder(1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private SortedDictionary<string, string>? SerializedHeaders => IncludeHeaders
+        ? new SortedDictionary<string, string>(Headers.ToDictionary(static pair => pair.Key, static pair => pair.Value), StringComparer.OrdinalIgnoreCase)
+        : null;
+
     // Serialized as "Body" so renderers show JSON bodies as structure instead of an escaped string.
     [JsonInclude]
     [JsonPropertyName(nameof(Body))]
-    private object SerializedBody => Json is { } json ? json : Body;
-}
+    [JsonPropertyOrder(2)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private object? SerializedBody => BodyFile is not null ? null : Json is { } json ? json : Body;
 
+    [JsonInclude]
+    [JsonPropertyName(nameof(ContentLength))]
+    [JsonPropertyOrder(3)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private long? SerializedContentLength => BodyFile is null ? null : ContentLength;
+}

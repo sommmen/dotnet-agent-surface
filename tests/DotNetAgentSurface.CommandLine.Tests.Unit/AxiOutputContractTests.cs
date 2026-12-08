@@ -194,6 +194,47 @@ public sealed class AxiOutputContractTests
         Assert.Equal(0, output["totalCount"]!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task Default_columns_prefer_identifying_fields_over_foreign_keys()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["stores", "--output", "json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var item = JsonNode.Parse(result.Output)!["items"]![0]!.AsObject();
+        Assert.Equal(["id", "code", "name", "createdOn"], item.Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Default_columns_rank_suffixed_names_before_plain_scalars()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["orders", "--output", "json"], TestContext.Current.CancellationToken);
+
+        var item = JsonNode.Parse(result.Output)!["items"]![0]!.AsObject();
+        Assert.Equal(["displayName", "orderNumber", "quantity", "note"], item.Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Default_columns_use_properties_missing_from_the_first_item()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["sparse", "--output", "json"], TestContext.Current.CancellationToken);
+
+        var item = JsonNode.Parse(result.Output)!["items"]![0]!.AsObject();
+        Assert.Equal(["a"], item.Select(static property => property.Key));
+        var second = JsonNode.Parse(result.Output)!["items"]![1]!.AsObject();
+        Assert.Equal(["name", "a"], second.Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Column_note_is_added_only_when_columns_were_dropped()
+    {
+        var trimmed = await CreateAdapter().ExecuteAsync(["stores", "--output", "json"], TestContext.Current.CancellationToken);
+        var full = await CreateAdapter().ExecuteAsync(["stores", "--output", "json", "--full"], TestContext.Current.CancellationToken);
+        var narrow = await CreateAdapter().ExecuteAsync(["sparse", "--output", "json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal("Showing 4 of 7 columns per item; use --full or --fields to choose.", JsonNode.Parse(trimmed.Output)!["columns"]!.GetValue<string>());
+        Assert.Null(JsonNode.Parse(full.Output)!["columns"]);
+        Assert.Null(JsonNode.Parse(narrow.Output)!["columns"]);
+    }
     private static async Task<JsonArray> RunNestedItems(string[] args)
     {
         var result = await CreateAdapter().ExecuteAsync(args, TestContext.Current.CancellationToken);
@@ -218,6 +259,24 @@ public sealed class AxiOutputContractTests
             new { id = 2, name = "second", description = "second description", active = false, ignored = "ignored" },
         ];
 
+        [AgentOperation("stores", "Lists stores")]
+        public object[] Stores() =>
+        [
+            new { bingId = 9, addressPageContentId = 8, id = 1, name = "s", code = "S1", createdOn = "2026-01-01", isActive = true },
+        ];
+
+        [AgentOperation("orders", "Lists orders")]
+        public object[] Orders() =>
+        [
+            new { quantity = 2, note = "x", createdOn = "2026-01-01", displayName = "Order", orderNumber = "O-1", tagUrl = "u" },
+        ];
+
+        [AgentOperation("sparse", "Lists sparse items")]
+        public object[] Sparse() =>
+        [
+            new Dictionary<string, object?> { ["a"] = 1 },
+            new Dictionary<string, object?> { ["a"] = 2, ["name"] = "n" },
+        ];
         [AgentOperation("numbers", "Lists numbers")]
         public int[] Numbers() => [1, 2];
 

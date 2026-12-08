@@ -12,6 +12,10 @@ public static class AgentOutputProjector
     private const int DefaultSummaryFieldCount = 4;
     private const string RootArrayPath = "items";
 
+    private static readonly string[] PrimaryFieldNames = ["id", "key", "code", "name", "title", "number", "status", "state", "type", "email"];
+    private static readonly string[] DescriptiveSuffixes = ["Name", "Number", "Code", "Status", "Title"];
+    private static readonly string[] ReferenceSuffixes = ["Id", "Url", "Uri"];
+
     /// <summary>Projects a result into its agent-oriented shape: trims list items, truncates long strings and applies field selection.</summary>
     /// <param name="value">The operation result.</param>
     /// <param name="requestedFields">
@@ -55,6 +59,11 @@ public static class AgentOutputProjector
                 result["message"] = "No results.";
             }
 
+            if (context.ColumnsNote is not null)
+            {
+                result["columns"] = context.ColumnsNote;
+            }
+
             if (context.WasTruncated)
             {
                 result["truncated"] = "Some string values were truncated. Use --full to include complete values.";
@@ -63,9 +72,17 @@ public static class AgentOutputProjector
             return result;
         }
 
-        if (context.WasTruncated && normalized is JsonObject objectResult)
+        if (normalized is JsonObject objectResult)
         {
-            objectResult["truncated"] = "Some string values were truncated. Use --full to include complete values.";
+            if (context.ColumnsNote is not null)
+            {
+                objectResult["columns"] = context.ColumnsNote;
+            }
+
+            if (context.WasTruncated)
+            {
+                objectResult["truncated"] = "Some string values were truncated. Use --full to include complete values.";
+            }
         }
 
         return normalized;
@@ -104,9 +121,24 @@ public static class AgentOutputProjector
     private static JsonArray ProjectArray(JsonArray array, string path, ProjectionContext context)
     {
         var selected = context.Selections.TryGetValue(array, out var selectedFields);
-        IReadOnlyCollection<string> fields = selected
-            ? selectedFields!
-            : context.IncludeFullValues ? [] : GetDefaultFields(array);
+        IReadOnlyCollection<string> fields;
+        if (selected)
+        {
+            fields = selectedFields!;
+        }
+        else if (context.IncludeFullValues)
+        {
+            fields = [];
+        }
+        else
+        {
+            fields = GetDefaultFields(array, out var totalColumns);
+            if (totalColumns > fields.Count)
+            {
+                context.ColumnsNote ??= $"Showing {fields.Count} of {totalColumns} columns per item; use --full or --fields to choose.";
+            }
+        }
+
         var projected = new JsonArray();
         foreach (var item in array)
         {
@@ -140,27 +172,54 @@ public static class AgentOutputProjector
         return projected;
     }
 
-    private static IReadOnlyCollection<string> GetDefaultFields(JsonArray array)
+    private static IReadOnlyCollection<string> GetDefaultFields(JsonArray array, out int totalColumns)
     {
-        foreach (var item in array)
+        var properties = new List<string>();
+        var scalars = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in array.OfType<JsonObject>())
         {
-            if (item is not JsonObject itemObject)
+            foreach (var property in item)
             {
-                continue;
-            }
+                if (seen.Add(property.Key))
+                {
+                    properties.Add(property.Key);
+                }
 
-            return itemObject
-                .Where(static property => IsScalar(property.Value))
-                .OrderBy(static property => IsIdentifyingField(property.Key) ? 0 : 1)
-                .ThenBy(static property => property.Key, StringComparer.Ordinal)
-                .Take(DefaultSummaryFieldCount)
-                .Select(static property => property.Key)
-                .ToArray();
+                if (IsScalar(property.Value))
+                {
+                    scalars.Add(property.Key);
+                }
+            }
         }
 
-        return [];
+        totalColumns = properties.Count;
+        return properties
+            .Where(scalars.Contains)
+            .OrderBy(GetDefaultFieldTier)
+            .Take(DefaultSummaryFieldCount)
+            .ToArray();
     }
 
+    private static int GetDefaultFieldTier(string field)
+    {
+        var exact = Array.FindIndex(PrimaryFieldNames, name => name.Equals(field, StringComparison.OrdinalIgnoreCase));
+        if (exact >= 0)
+        {
+            return exact;
+        }
+
+        var tier = PrimaryFieldNames.Length;
+        if (HasSuffix(field, DescriptiveSuffixes))
+        {
+            return tier;
+        }
+
+        return HasSuffix(field, ReferenceSuffixes) ? tier + 2 : tier + 1;
+    }
+
+    private static bool HasSuffix(string field, string[] suffixes) =>
+        suffixes.Any(suffix => field.Length > suffix.Length && field.EndsWith(suffix, StringComparison.Ordinal));
     private static string Combine(string path, string key) => path.Length == 0 ? key : $"{path}.{key}";
 
     private static CommandLineUsageException UnknownFields(IEnumerable<string> unknown, IEnumerable<string> available) =>
@@ -185,6 +244,8 @@ public static class AgentOutputProjector
         public IReadOnlyList<string>? RootFields { get; private set; }
 
         public bool WasTruncated { get; set; }
+
+        public string? ColumnsNote { get; set; }
 
         public static ProjectionContext Create(JsonNode? root, IReadOnlyCollection<string>? requestedFields, bool includeFullValues, int stringLengthLimit)
         {
@@ -370,10 +431,4 @@ public static class AgentOutputProjector
         }
     }
     private static bool IsScalar(JsonNode? value) => value is null or JsonValue;
-
-    private static bool IsIdentifyingField(string field) =>
-        field.Equals("id", StringComparison.OrdinalIgnoreCase) ||
-        field.EndsWith("id", StringComparison.OrdinalIgnoreCase) ||
-        field.Equals("name", StringComparison.OrdinalIgnoreCase) ||
-        field.Equals("title", StringComparison.OrdinalIgnoreCase);
 }

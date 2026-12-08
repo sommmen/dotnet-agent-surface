@@ -162,7 +162,7 @@ public static class OperationCatalogBuilderExtensions
         var categoryNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (description, endpoint, metadata) in registrations)
         {
-            if (metadata.OfType<AgentSurfaceIgnoreAttribute>().Any())
+            if (AgentSurfaceIgnore.IsIgnored(metadata))
             {
                 continue;
             }
@@ -228,14 +228,16 @@ public static class OperationCatalogBuilderExtensions
     }
 
     /// <summary>The default for <see cref="AspNetCoreApiExplorerOptions.SafetyLevel"/>.</summary>
-    internal static AgentSafetyLevel DefaultSafetyLevel(ApiDescription description) => description.HttpMethod?.ToUpperInvariant() switch
+    internal static AgentSafetyLevel DefaultSafetyLevel(ApiDescription description) => DefaultSafetyLevel(description.HttpMethod);
+
+    internal static AgentSafetyLevel DefaultSafetyLevel(string? httpMethod) => httpMethod?.ToUpperInvariant() switch
     {
         "GET" or "HEAD" => AgentSafetyLevel.Safe,
         "DELETE" => AgentSafetyLevel.Dangerous,
         _ => AgentSafetyLevel.Confirm,
     };
 
-    private static void ApplyVerbSemantics(OperationRegistrationOptions registration, string httpMethod, AgentSafetyLevel safety)
+    internal static void ApplyVerbSemantics(OperationRegistrationOptions registration, string httpMethod, AgentSafetyLevel safety)
     {
         var method = httpMethod.ToUpperInvariant();
         registration.SafetyLevel = safety;

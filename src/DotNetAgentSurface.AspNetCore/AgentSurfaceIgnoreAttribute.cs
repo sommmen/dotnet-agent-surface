@@ -13,3 +13,8 @@ namespace DotNetAgentSurface.AspNetCore;
 public sealed class AgentSurfaceIgnoreAttribute : Attribute
 {
 }
+
+internal static class AgentSurfaceIgnore
+{
+    public static bool IsIgnored(IEnumerable<object> metadata) => metadata.OfType<AgentSurfaceIgnoreAttribute>().Any();
+}

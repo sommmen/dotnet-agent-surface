@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -151,7 +153,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     }
 
     /// <summary>Creates a delegate for this endpoint that accepts JsonElement parameters and returns AspNetCoreEndpointResponse.</summary>
-    internal Delegate CreateDelegate(IList<ApiParameterDescription> parameters)
+    internal Delegate CreateDelegate(IList<ApiParameterDescription> parameters, bool typed = false)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
@@ -162,7 +164,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
 
         var inputs = parameters
             .Where(static parameter => !string.IsNullOrWhiteSpace(parameter.Name))
-            .Select(static parameter => InvocationInput.Create(parameter))
+            .Select(parameter => InvocationInput.Create(parameter, typed))
             .Where(static input => input is not null)
             .Cast<InvocationInput>()
             .ToArray();
@@ -172,7 +174,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             throw new InvalidOperationException($"Endpoint '{displayName}' has more than one request body parameter.");
         }
 
-        var parameterNames = inputs.Select(static input => input.Name).ToArray();
+        var parameterNames = inputs.Select(static input => input.ParameterName).ToArray();
         if (parameterNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != parameterNames.Length)
         {
             throw new InvalidOperationException($"Endpoint '{displayName}' has duplicate API parameter names.");
@@ -180,7 +182,7 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
 
         _inputs = inputs;
         var parameterTypes = inputs
-            .Select(static _ => typeof(JsonElement?))
+            .Select(static input => input.Type)
             .Append(typeof(OperationInvocationContext))
             .Append(typeof(CancellationToken))
             .ToArray();
@@ -215,9 +217,18 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             MethodAttributes.Public,
             returnType,
             parameterTypes);
-        for (var index = 0; index < parameterNames.Length; index++)
+        for (var index = 0; index < inputs.Length; index++)
         {
-            methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, parameterNames[index]);
+            var input = inputs[index];
+            if (input.IsOptional)
+            {
+                methodBuilder.DefineParameter(index + 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, input.ParameterName)
+                    .SetConstant(input.DefaultValue);
+            }
+            else
+            {
+                methodBuilder.DefineParameter(index + 1, ParameterAttributes.None, input.ParameterName);
+            }
         }
 
         methodBuilder.DefineParameter(parameterTypes.Length - 1, ParameterAttributes.Optional | ParameterAttributes.HasDefault, "invocationContext").SetConstant(null);
@@ -234,7 +245,11 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             il.Emit(OpCodes.Dup);
             il.Emit(OpCodes.Ldc_I4, index);
             il.Emit(OpCodes.Ldarg, index + 1);
-            il.Emit(OpCodes.Box, typeof(JsonElement?));
+            if (inputs[index].Type.IsValueType)
+            {
+                il.Emit(OpCodes.Box, inputs[index].Type);
+            }
+
             il.Emit(OpCodes.Stelem_Ref);
         }
 
@@ -259,8 +274,8 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         byte[]? body = null;
         for (var index = 0; index < _inputs.Count; index++)
         {
-            var value = (JsonElement?)inputs[index];
-            if (!HasValue(value))
+            var value = inputs[index];
+            if (value is null || value is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
             {
                 continue;
             }
@@ -269,17 +284,17 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
             switch (input.Source)
             {
                 case InvocationInputSource.Path:
-                    routeValues[input.Name] = ToRequestValue(value!.Value);
+                    routeValues[input.Key] = ToRequestValues(value, input.IsTyped).FirstOrDefault() ?? string.Empty;
                     break;
                 case InvocationInputSource.Query:
-                    foreach (var requestValue in ToRequestValues(value!.Value))
+                    foreach (var requestValue in ToRequestValues(value, input.IsTyped))
                     {
-                        query.Add(input.Name, requestValue);
+                        query.Add(input.Key, requestValue);
                     }
 
                     break;
                 case InvocationInputSource.Body:
-                    body = Encoding.UTF8.GetBytes(value!.Value.GetRawText());
+                    body = Encoding.UTF8.GetBytes(((JsonElement)value).GetRawText());
                     break;
             }
         }
@@ -325,8 +340,6 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
     [GeneratedRegex(@"\{(?<catchAll>\*{1,2})?(?<name>[^{}:=?*]+)[^{}]*\}")]
     private static partial Regex RouteParameter();
 
-    private static bool HasValue(JsonElement? value) => value is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined };
-
     private static string ToRequestValue(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => value.GetString() ?? string.Empty,
@@ -335,34 +348,114 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
         _ => value.GetRawText()
     };
 
-    private static IEnumerable<string> ToRequestValues(JsonElement value)
+    // Typed inputs carry complex values (and lists of them) as one JSON value, which is how JSON-aware query binders read
+    // them; untyped inputs keep exploding arrays into repeated keys.
+    private static IEnumerable<string> ToRequestValues(object value, bool typed) => value switch
     {
-        if (value.ValueKind == JsonValueKind.Array)
-        {
-            return value.EnumerateArray().Select(ToRequestValue).ToArray();
-        }
+        JsonElement { ValueKind: JsonValueKind.Array } array when !typed => array.EnumerateArray().Select(ToRequestValue).ToArray(),
+        JsonElement element => [ToRequestValue(element)],
+        string text => [text],
+        IEnumerable items => items.Cast<object?>().Where(static item => item is not null).Select(static item => FormatScalar(item!)).ToArray(),
+        _ => [FormatScalar(value)],
+    };
 
-        return [ToRequestValue(value)];
-    }
-
-    private sealed record InvocationInput(string Name, InvocationInputSource Source)
+    private static string FormatScalar(object value) => value switch
     {
-        public static InvocationInput? Create(ApiParameterDescription parameter)
+        bool flag => flag ? "true" : "false",
+        Enum => value.ToString()!,
+        DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
+        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    private sealed record InvocationInput(string ParameterName, string Key, InvocationInputSource Source, Type Type, bool IsOptional, object? DefaultValue, bool IsTyped)
+    {
+        public static InvocationInput? Create(ApiParameterDescription parameter, bool typed)
         {
+            InvocationInputSource source;
             if (parameter.Source == BindingSource.Path)
             {
-                return new InvocationInput(parameter.Name, InvocationInputSource.Path);
+                source = InvocationInputSource.Path;
             }
-
-            if (parameter.Source == BindingSource.Query)
+            else if (parameter.Source == BindingSource.Query)
             {
-                return new InvocationInput(parameter.Name, InvocationInputSource.Query);
+                source = InvocationInputSource.Query;
+            }
+            else if (parameter.Source == BindingSource.Body)
+            {
+                return new InvocationInput("body", "body", InvocationInputSource.Body, typeof(JsonElement?), typed && !parameter.IsRequired, null, typed);
+            }
+            else
+            {
+                return null;
             }
 
-            return parameter.Source == BindingSource.Body
-                ? new InvocationInput("body", InvocationInputSource.Body)
+            if (!typed)
+            {
+                return new InvocationInput(parameter.Name, parameter.Name, source, typeof(JsonElement?), false, null, false);
+            }
+
+            var required = parameter.IsRequired || source == InvocationInputSource.Path;
+            var type = MapType(parameter.Type, required);
+            var defaultValue = !required && parameter.DefaultValue is { } value && value is not DBNull && !value.GetType().IsEnum
+                && (Nullable.GetUnderlyingType(type) ?? type) == value.GetType()
+                ? value
                 : null;
+            return new InvocationInput(ToParameterName(parameter.Name), parameter.Name, source, type, !required, defaultValue, true);
         }
+
+        private static Type MapType(Type? declared, bool required)
+        {
+            if (declared is null)
+            {
+                return typeof(string);
+            }
+
+            var underlying = Nullable.GetUnderlyingType(declared) ?? declared;
+            if (IsScalar(underlying))
+            {
+                return underlying.IsValueType && !required ? typeof(Nullable<>).MakeGenericType(underlying) : underlying;
+            }
+
+            if (TryGetElementType(underlying, out var element) && IsScalar(Nullable.GetUnderlyingType(element) ?? element))
+            {
+                return (Nullable.GetUnderlyingType(element) ?? element).MakeArrayType();
+            }
+
+            return typeof(JsonElement?);
+        }
+
+        private static bool TryGetElementType(Type type, out Type element)
+        {
+            if (type.IsArray)
+            {
+                element = type.GetElementType()!;
+                return true;
+            }
+
+            var enumerable = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                ? type
+                : type.GetInterfaces().FirstOrDefault(static candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+            element = enumerable?.GetGenericArguments()[0] ?? typeof(object);
+            return enumerable is not null && type != typeof(string);
+        }
+
+        private static bool IsScalar(Type type) =>
+            type.IsPrimitive
+            || type.IsEnum
+            || type == typeof(string)
+            || type == typeof(decimal)
+            || type == typeof(Guid)
+            || type == typeof(DateTime)
+            || type == typeof(DateTimeOffset)
+            || type == typeof(TimeSpan)
+            || type == typeof(DateOnly)
+            || type == typeof(TimeOnly)
+            || type == typeof(Uri);
+
+        // Flattened model members such as "Address.Street" are not valid CLI or MCP input names.
+        private static string ToParameterName(string name) => new(name.Select(static character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
     }
 
     private enum InvocationInputSource

@@ -174,7 +174,7 @@ public static class OperationCatalogBuilderExtensions
             var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
             var safety = shaped ? (settings.SafetyLevel ?? DefaultSafetyLevel)(description) : AgentSafetyLevel.Safe;
             builder.Add(name,
-                invocation.CreateDelegate(description.ParameterDescriptions),
+                invocation.CreateDelegate(description.ParameterDescriptions, typed: shaped),
                 registration =>
                 {
                     registration.DocumentationMethod = handler;

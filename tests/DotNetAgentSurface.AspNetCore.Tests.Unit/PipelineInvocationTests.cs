@@ -133,7 +133,7 @@ public sealed class PipelineInvocationTests
             .Build();
 
         Assert.Equal(
-            ["api pipeline-items change", "api pipeline-items change-2", "api pipeline-items get"],
+            ["api pipeline-items change", "api pipeline-items change-2", "api pipeline-items get", "api pipeline-items get-2"],
             catalog.Operations.Select(operation => $"{operation.Category} {operation.Name}").Order(StringComparer.Ordinal));
     }
 
@@ -166,6 +166,54 @@ public sealed class PipelineInvocationTests
         Assert.Equal(1, (await adapter.ExecuteAsync(["items", "delete", "--id", id, "--confirm"], cancellationToken)).ExitCode);
         Assert.Equal(0, (await adapter.ExecuteAsync(["items", "delete", "--id", id, "--confirm", "--yes"], cancellationToken)).ExitCode);
     }
+
+    [Fact]
+    public async Task Typed_parameters_are_required_and_typed_on_the_command_line()
+    {
+        await using var app = CreatePipelineApplication();
+        var adapter = new OperationCommandLineAdapter(CreateShapedCatalog(app), new OperationInvoker(app.Services));
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var operation = CreateShapedCatalog(app).Operations.Single(candidate => candidate.Name == "getbyid");
+        var id = Assert.Single(operation.Parameters, parameter => !parameter.IsAmbient);
+        Assert.Equal((typeof(Guid), true), (id.ParameterType, id.IsRequired));
+        Assert.Equal(2, (await adapter.ExecuteAsync(["items", "getbyid"], cancellationToken)).ExitCode);
+    }
+
+    [Fact]
+    public async Task Query_parameters_send_complex_lists_as_one_json_value_and_scalar_lists_as_repeated_keys()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = CreateShapedCatalog(app);
+        var operation = catalog.Operations.Single(candidate => candidate.Name == "search");
+        Assert.Equal(typeof(int?), operation.Parameters.Single(parameter => parameter.Name == "Page").ParameterType);
+        Assert.Equal(typeof(PipelineColor?), operation.Parameters.Single(parameter => parameter.Name == "Color").ParameterType);
+        Assert.All(operation.Parameters.Where(parameter => !parameter.IsAmbient), parameter => Assert.False(parameter.IsRequired));
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services), new DotNetAgentSurface.CommandLine.JsonAgentOutputRenderer());
+
+        var result = await adapter.ExecuteAsync(
+            ["items", "search", "--filter", "[{\"key\":\"code\",\"operator\":\"==\",\"value\":\"NL\"}]", "--ids", "1", "--ids", "2", "--page", "3", "--color", "blue", "--output", "json"],
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        using var output = JsonDocument.Parse(result.Output);
+        using var query = JsonDocument.Parse(output.RootElement.GetProperty("Body").GetString()!);
+        string[] Values(string key) => query.RootElement.GetProperty(key).EnumerateArray().Select(value => value.GetString()!).ToArray();
+        Assert.Equal(["[{\"key\":\"code\",\"operator\":\"==\",\"value\":\"NL\"}]"], Values("filter"));
+        Assert.Equal(["1", "2"], Values("ids"));
+        Assert.Equal(["3"], Values("page"));
+        Assert.Equal(["Blue"], Values("color"));
+    }
+
+    private static OperationCatalog CreateShapedCatalog(WebApplication app) => new OperationCatalogBuilder()
+        .AddFromApiExplorer(app, options =>
+        {
+            options.Invocation = AspNetCoreInvocationMode.Pipeline;
+            options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineItems";
+            options.Category = _ => "items";
+            options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
+        })
+        .Build();
 
     internal static WebApplication CreateAuthenticatedApplication() => CreatePipelineApplication(
         builder =>
@@ -242,6 +290,11 @@ public sealed class PipelineItemsController(IHttpContextAccessor accessor) : Con
         middleware = HttpContext.Items["middleware"] as string ?? "no",
     });
 
+    [HttpGet("search")]
+    public IActionResult Search([FromQuery] PipelineQuery query) => Ok(Request.Query.ToDictionary(
+        pair => pair.Key.ToLowerInvariant(),
+        pair => pair.Value.ToArray()));
+
     [HttpPost]
     public IActionResult Create([FromBody] PipelinePayload payload) => Ok(payload);
 
@@ -250,3 +303,29 @@ public sealed class PipelineItemsController(IHttpContextAccessor accessor) : Con
 }
 
 public sealed record PipelinePayload(string Value);
+
+public enum PipelineColor
+{
+    Red,
+    Blue,
+}
+
+public sealed class PipelineFilter
+{
+    public string? Key { get; set; }
+
+    public string? Operator { get; set; }
+
+    public string? Value { get; set; }
+}
+
+public sealed class PipelineQuery
+{
+    public List<PipelineFilter>? Filter { get; set; }
+
+    public List<int>? Ids { get; set; }
+
+    public int? Page { get; set; }
+
+    public PipelineColor? Color { get; set; }
+}

@@ -108,10 +108,15 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
         }
 
         await using var responseBody = new MemoryStream();
+        var response = new InProcessResponseFeature(responseBody);
+        // The scope is owned here because the default RequestServicesFeature only disposes it from Response.OnCompleted,
+        // which a server would fire after the response.
+        await using var scope = applicationServices.CreateAsyncScope();
         var features = new FeatureCollection();
         features.Set<IHttpRequestFeature>(requestFeature);
-        features.Set<IHttpResponseFeature>(new HttpResponseFeature());
-        features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(responseBody));
+        features.Set<IHttpResponseFeature>(response);
+        features.Set<IHttpResponseBodyFeature>(response);
+        features.Set<IServiceProvidersFeature>(new ServiceProvidersFeature { RequestServices = scope.ServiceProvider });
         features.Set<IHttpRequestLifetimeFeature>(new HttpRequestLifetimeFeature { RequestAborted = cancellationToken });
 
         var factory = applicationServices.GetRequiredService<IHttpContextFactory>();
@@ -129,7 +134,156 @@ internal sealed class PipelineEndpointTarget(Lazy<RequestDelegate> pipeline, ISe
         }
         finally
         {
-            factory.Dispose(context);
+            try
+            {
+                await response.FireOnCompletedAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                factory.Dispose(context);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Response and response-body feature for an in-process request: it runs <c>OnStarting</c> callbacks before the first body
+/// write or at completion, and records <c>OnCompleted</c> callbacks for <see cref="FireOnCompletedAsync"/>, as a server does.
+/// </summary>
+internal sealed class InProcessResponseFeature : IHttpResponseFeature, IHttpResponseBodyFeature
+{
+    private readonly Stack<(Func<object, Task> Callback, object State)> _onStarting = new();
+    private readonly Stack<(Func<object, Task> Callback, object State)> _onCompleted = new();
+    private readonly StartingStream _stream;
+    private Task? _starting;
+
+    public InProcessResponseFeature(Stream body)
+    {
+        _stream = new StartingStream(body, this);
+    }
+
+    public int StatusCode { get; set; } = StatusCodes.Status200OK;
+
+    public string? ReasonPhrase { get; set; }
+
+    public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+
+    [Obsolete("Use IHttpResponseBodyFeature.Stream.")]
+    public Stream Body
+    {
+        get => _stream;
+        set => throw new NotSupportedException("Replace the response body through IHttpResponseBodyFeature.");
+    }
+
+    public bool HasStarted { get; private set; }
+
+    public Stream Stream => _stream;
+
+    public System.IO.Pipelines.PipeWriter Writer => field ??= System.IO.Pipelines.PipeWriter.Create(_stream, new System.IO.Pipelines.StreamPipeWriterOptions(leaveOpen: true));
+
+    public void OnStarting(Func<object, Task> callback, object state)
+    {
+        if (HasStarted)
+        {
+            throw new InvalidOperationException("The response has already started.");
+        }
+
+        _onStarting.Push((callback, state));
+    }
+
+    public void OnCompleted(Func<object, Task> callback, object state) => _onCompleted.Push((callback, state));
+
+    public void DisableBuffering()
+    {
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken = default) => _starting ??= FireOnStartingAsync();
+
+    public async Task CompleteAsync()
+    {
+        await StartAsync().ConfigureAwait(false);
+        await Writer.FlushAsync().ConfigureAwait(false);
+    }
+
+    public async Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default)
+    {
+        await StartAsync(cancellationToken).ConfigureAwait(false);
+        await SendFileFallback.SendFileAsync(_stream, path, offset, count, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task FireOnCompletedAsync()
+    {
+        List<Exception>? errors = null;
+        while (_onCompleted.TryPop(out var entry))
+        {
+            try
+            {
+                await entry.Callback(entry.State).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                (errors ??= []).Add(exception);
+            }
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException(errors);
+        }
+    }
+
+    private async Task FireOnStartingAsync()
+    {
+        while (_onStarting.TryPop(out var entry))
+        {
+            await entry.Callback(entry.State).ConfigureAwait(false);
+        }
+
+        HasStarted = true;
+    }
+
+    private sealed class StartingStream(Stream inner, InProcessResponseFeature owner) : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            owner.StartAsync().GetAwaiter().GetResult();
+            inner.Write(buffer, offset, count);
+        }
+
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            await owner.StartAsync(cancellationToken).ConfigureAwait(false);
+            await inner.WriteAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await owner.StartAsync(cancellationToken).ConfigureAwait(false);
+            await inner.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
     }
 }
@@ -433,9 +587,9 @@ internal sealed partial class ApiEndpointInvocation(ApiEndpointTarget target, st
                     return string.Empty;
                 }
 
-                return catchAll
-                    ? string.Join('/', value.Split('/').Select(Uri.EscapeDataString))
-                    : Uri.EscapeDataString(value);
+                // PathString holds the decoded path, as servers set IHttpRequestFeature.Path; only a '/' inside one
+                // segment stays encoded, matching how servers leave %2F undecoded.
+                return catchAll ? value : value.Replace("/", "%2F", StringComparison.Ordinal);
             });
 
             if (missing && string.IsNullOrEmpty(resolved))

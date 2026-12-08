@@ -45,6 +45,49 @@ public sealed class PipelineInvocationTests
     }
 
     [Fact]
+    public async Task Pipeline_mode_disposes_the_request_scope_and_runs_response_callbacks()
+    {
+        var tracker = new ScopeTracker();
+        await using var app = CreatePipelineApplication(builder =>
+        {
+            builder.Services.AddSingleton(tracker);
+            builder.Services.AddScoped<TrackedScopedService>();
+        });
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options => options.Invocation = AspNetCoreInvocationMode.Pipeline)
+            .Build();
+        var operation = catalog.Operations.Single(candidate => candidate.Name == "aspnet_get_pipeline_scope");
+
+        var result = await new OperationInvoker(app.Services).InvokeAsync(operation, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(1, tracker.Created);
+        Assert.Equal(1, tracker.Disposed);
+        Assert.Equal(["starting", "completed"], tracker.Callbacks);
+    }
+
+    [Theory]
+    [InlineData(AspNetCoreInvocationMode.Pipeline)]
+    [InlineData(AspNetCoreInvocationMode.Direct)]
+    public async Task Route_values_with_spaces_and_non_ascii_round_trip_exactly(AspNetCoreInvocationMode mode)
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options => options.Invocation = mode)
+            .Build();
+        var operation = catalog.Operations.Single(candidate => candidate.Name == "aspnet_get_pipeline_echo__value");
+        const string value = "a b é ü%20";
+
+        var result = await new OperationInvoker(app.Services).InvokeAsync(
+            operation,
+            new Dictionary<string, JsonElement> { ["value"] = JsonSerializer.SerializeToElement(value) },
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(value, Assert.IsType<AspNetCoreEndpointResponse>(result.Value).Json?.GetProperty("value").GetString());
+    }
+
+    [Fact]
     public async Task Pipeline_mode_serves_controllers_through_legacy_mvc_routing()
     {
         var builder = WebApplication.CreateBuilder();
@@ -394,10 +437,53 @@ public sealed class TestAuthenticationHandler(IOptionsMonitor<AuthenticationSche
     }
 }
 
+public sealed class ScopeTracker
+{
+    public int Created;
+    public int Disposed;
+    public List<string> Callbacks { get; } = [];
+}
+
+public sealed class TrackedScopedService : IAsyncDisposable
+{
+    private readonly ScopeTracker _tracker;
+
+    public TrackedScopedService(ScopeTracker tracker)
+    {
+        _tracker = tracker;
+        Interlocked.Increment(ref tracker.Created);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Interlocked.Increment(ref _tracker.Disposed);
+        return ValueTask.CompletedTask;
+    }
+}
+
 [ApiController]
 [Route("pipeline")]
 public sealed class PipelineIdentityController : ControllerBase
 {
+    [HttpGet("scope")]
+    public IActionResult Scope([FromServices] TrackedScopedService service, [FromServices] ScopeTracker tracker)
+    {
+        Response.OnStarting(() =>
+        {
+            tracker.Callbacks.Add("starting");
+            return Task.CompletedTask;
+        });
+        Response.OnCompleted(() =>
+        {
+            tracker.Callbacks.Add("completed");
+            return Task.CompletedTask;
+        });
+        return Ok(new { scoped = service is not null });
+    }
+
+    [HttpGet("echo/{value}")]
+    public IActionResult Echo(string value) => Ok(new { value });
+
     [Authorize]
     [HttpGet("me")]
     public IActionResult Me() => Ok(new { name = User.Identity?.Name });

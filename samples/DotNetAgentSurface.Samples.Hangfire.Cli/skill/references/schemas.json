@@ -1,103 +1,34 @@
 {
-  "archive-old-records-job": {
+  "Hangfire workflow tests archive-old-records-job": {
     "type": "object",
-    "properties": {},
-    "required": [],
-    "additionalProperties": false
+    "properties": {}
   },
-  "damage-sync-job": {
+  "Hangfire workflow tests damage-sync-job": {
     "type": "object",
     "properties": {
       "workflowOptions": {
         "type": "object",
         "properties": {
-          "TillAgo": {
-            "type": "object",
-            "properties": {
-              "Days": {
-                "type": "integer"
-              },
-              "Hours": {
-                "type": "integer"
-              },
-              "Microseconds": {
-                "type": "integer"
-              },
-              "Milliseconds": {
-                "type": "integer"
-              },
-              "Minutes": {
-                "type": "integer"
-              },
-              "Nanoseconds": {
-                "type": "integer"
-              },
-              "Seconds": {
-                "type": "integer"
-              },
-              "Ticks": {
-                "type": "integer"
-              },
-              "TotalDays": {
-                "type": "number"
-              },
-              "TotalHours": {
-                "type": "number"
-              },
-              "TotalMicroseconds": {
-                "type": "number"
-              },
-              "TotalMilliseconds": {
-                "type": "number"
-              },
-              "TotalMinutes": {
-                "type": "number"
-              },
-              "TotalNanoseconds": {
-                "type": "number"
-              },
-              "TotalSeconds": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "Days",
-              "Hours",
-              "Microseconds",
-              "Milliseconds",
-              "Minutes",
-              "Nanoseconds",
-              "Seconds",
-              "Ticks",
-              "TotalDays",
-              "TotalHours",
-              "TotalMicroseconds",
-              "TotalMilliseconds",
-              "TotalMinutes",
-              "TotalNanoseconds",
-              "TotalSeconds"
-            ],
-            "additionalProperties": false
+          "tillAgo": {
+            "$comment": "Represents a System.TimeSpan value.",
+            "type": "string",
+            "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
           }
         },
         "required": [
-          "TillAgo"
-        ],
-        "additionalProperties": false
+          "tillAgo"
+        ]
       }
     },
     "required": [
       "workflowOptions"
-    ],
-    "additionalProperties": false
+    ]
   },
-  "list-recurring-hangfire": {
+  "Hangfire list-recurring-hangfire": {
     "type": "object",
-    "properties": {},
-    "required": [],
-    "additionalProperties": false
+    "properties": {}
   },
-  "trigger-recurring-hangfire": {
+  "Hangfire trigger-recurring-hangfire": {
     "type": "object",
     "properties": {
       "jobId": {
@@ -106,7 +37,6 @@
     },
     "required": [
       "jobId"
-    ],
-    "additionalProperties": false
+    ]
   }
 }

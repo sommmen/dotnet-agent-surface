@@ -306,7 +306,7 @@ public sealed class SkillReferenceGenerator
 
         foreach (var operation in catalog.Operations)
         {
-            builder.AppendLine($"## `{operation.Name}`");
+            builder.AppendLine($"## `{OperationCatalog.GetCommandPath(operation)}`");
             builder.AppendLine();
             builder.AppendLine(operation.Description);
             builder.AppendLine();
@@ -432,7 +432,7 @@ public sealed class SkillReferenceGenerator
     private string RenderSchemas(OperationCatalog catalog)
     {
         var schemas = catalog.Operations.ToDictionary(
-            static operation => operation.Name,
+            static operation => OperationCatalog.GetCommandPath(operation),
             operation => _schemaGenerator.GenerateInputSchema(operation).RootElement.Clone(),
             StringComparer.Ordinal);
         return JsonSerializer.Serialize(schemas, new JsonSerializerOptions { WriteIndented = true }) + "\n";
@@ -459,7 +459,7 @@ public sealed class SkillReferenceGenerator
         }
 
         return catalog.Operations
-            .Select(static operation => $"- [`{operation.Name}`](references/commands.md) — {operation.Description}")
+            .Select(static operation => $"- [`{OperationCatalog.GetCommandPath(operation)}`](references/commands.md) — {operation.Description}")
             .ToList();
     }
 

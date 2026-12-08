@@ -17,7 +17,7 @@ public sealed class McpOperationOptions
     /// <summary>The renderer for every operation that has no entry in <see cref="OperationRenderers"/>. Defaults to <see cref="DefaultMcpResultRenderer"/>.</summary>
     public IMcpResultRenderer? ResultRenderer { get; set; }
 
-    /// <summary>Renderers for individual operations, keyed by operation name.</summary>
+    /// <summary>Renderers for individual operations, keyed by MCP tool name (see <see cref="McpOperationAdapter.GetToolName"/>) or operation name.</summary>
     public IDictionary<string, IMcpResultRenderer> OperationRenderers { get; } = new Dictionary<string, IMcpResultRenderer>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

@@ -1,5 +1,5 @@
 {
-  "add-task": {
+  "tasks add-task": {
     "type": "object",
     "properties": {
       "title": {
@@ -7,10 +7,7 @@
         "description": "The task title."
       },
       "notes": {
-        "type": [
-          "string",
-          "null"
-        ],
+        "type": "string",
         "default": null,
         "description": "Optional notes about the task."
       }
@@ -19,7 +16,7 @@
       "title"
     ]
   },
-  "complete-task": {
+  "tasks complete-task": {
     "type": "object",
     "properties": {
       "id": {
@@ -31,11 +28,11 @@
       "id"
     ]
   },
-  "list-tasks": {
+  "tasks list-tasks": {
     "type": "object",
     "properties": {}
   },
-  "remove-task": {
+  "tasks remove-task": {
     "type": "object",
     "properties": {
       "id": {

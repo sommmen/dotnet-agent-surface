@@ -15,10 +15,10 @@ Run `tasktracker-cli --help` to list available commands, then read the detailed 
 
 ## Command index
 
-- [`add-task`](references/commands.md) — Creates an incomplete task with a required title and optional notes.
-- [`complete-task`](references/commands.md) — Marks the task identified by id as completed.
-- [`list-tasks`](references/commands.md) — Lists all tracked tasks in ascending identifier order.
-- [`remove-task`](references/commands.md) — Permanently deletes the task identified by id; invoke only after explicit user confirmation.
+- [`tasks add-task`](references/commands.md) — Creates an incomplete task with a required title and optional notes.
+- [`tasks complete-task`](references/commands.md) — Marks the task identified by id as completed.
+- [`tasks list-tasks`](references/commands.md) — Lists all tracked tasks in ascending identifier order.
+- [`tasks remove-task`](references/commands.md) — Permanently deletes the task identified by id; invoke only after explicit user confirmation.
 
 ## Examples
 

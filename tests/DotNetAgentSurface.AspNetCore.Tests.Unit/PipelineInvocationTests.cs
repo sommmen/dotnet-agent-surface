@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -117,6 +118,55 @@ public sealed class PipelineInvocationTests
         Assert.Contains("direct-user", Assert.IsType<AspNetCoreEndpointResponse>(result.Value).Body);
     }
 
+    [Fact]
+    public async Task Category_name_and_include_factories_shape_the_catalog_with_unique_names()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options =>
+            {
+                options.Invocation = AspNetCoreInvocationMode.Pipeline;
+                options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineItems";
+                options.Category = description => $"api {OperationNaming.ToKebabCase(description.ActionDescriptor.RouteValues["controller"]!)}";
+                options.Name = description => description.HttpMethod == "GET" ? "get" : "change";
+            })
+            .Build();
+
+        Assert.Equal(
+            ["api pipeline-items change", "api pipeline-items change-2", "api pipeline-items get"],
+            catalog.Operations.Select(operation => $"{operation.Category} {operation.Name}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Http_verbs_map_to_safety_levels_and_hints_enforced_by_the_command_line()
+    {
+        await using var app = CreatePipelineApplication();
+        var catalog = new OperationCatalogBuilder()
+            .AddFromApiExplorer(app, options =>
+            {
+                options.Invocation = AspNetCoreInvocationMode.Pipeline;
+                options.Include = description => description.ActionDescriptor is ControllerActionDescriptor action && action.ControllerName == "PipelineItems";
+                options.Category = _ => "items";
+                options.Name = description => ((ControllerActionDescriptor)description.ActionDescriptor).ActionName.ToLowerInvariant();
+            })
+            .Build();
+        var get = catalog.Operations.Single(operation => operation.Name == "getbyid");
+        var create = catalog.Operations.Single(operation => operation.Name == "create");
+        var delete = catalog.Operations.Single(operation => operation.Name == "delete");
+        Assert.Equal((AgentSafetyLevel.Safe, true), (get.SafetyLevel, get.Hints.ReadOnly));
+        Assert.Equal(AgentSafetyLevel.Confirm, create.SafetyLevel);
+        Assert.Equal((AgentSafetyLevel.Dangerous, true), (delete.SafetyLevel, delete.Hints.Destructive));
+
+        var adapter = new OperationCommandLineAdapter(catalog, new OperationInvoker(app.Services));
+        var id = Guid.NewGuid().ToString();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Equal(1, (await adapter.ExecuteAsync(["items", "create", "--body", "{\"value\":\"x\"}"], cancellationToken)).ExitCode);
+        Assert.Equal(0, (await adapter.ExecuteAsync(["items", "create", "--body", "{\"value\":\"x\"}", "--confirm"], cancellationToken)).ExitCode);
+        Assert.Equal(1, (await adapter.ExecuteAsync(["items", "delete", "--id", id, "--confirm"], cancellationToken)).ExitCode);
+        Assert.Equal(0, (await adapter.ExecuteAsync(["items", "delete", "--id", id, "--confirm", "--yes"], cancellationToken)).ExitCode);
+    }
+
     internal static WebApplication CreateAuthenticatedApplication() => CreatePipelineApplication(
         builder =>
         {
@@ -191,4 +241,12 @@ public sealed class PipelineItemsController(IHttpContextAccessor accessor) : Con
         hasAccessorContext = accessor.HttpContext is not null,
         middleware = HttpContext.Items["middleware"] as string ?? "no",
     });
+
+    [HttpPost]
+    public IActionResult Create([FromBody] PipelinePayload payload) => Ok(payload);
+
+    [HttpDelete("{id:guid}")]
+    public IActionResult Delete(Guid id) => NoContent();
 }
+
+public sealed record PipelinePayload(string Value);

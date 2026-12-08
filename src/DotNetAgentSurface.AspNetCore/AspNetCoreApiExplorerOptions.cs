@@ -1,5 +1,6 @@
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
 
 namespace DotNetAgentSurface.AspNetCore;
 
@@ -41,4 +42,27 @@ public sealed class AspNetCoreApiExplorerOptions
     /// authenticates the request, for example from a header set by <see cref="ConfigureRequest"/>.
     /// </summary>
     public bool UseEndpointAuthorizationPolicy { get; set; } = true;
+
+    /// <summary>Gets or sets a filter; descriptions for which it returns <see langword="false"/> are not cataloged.</summary>
+    public Func<ApiDescription, bool>? Include { get; set; }
+
+    /// <summary>
+    /// Gets or sets the category of each operation, a whitespace-separated command path such as <c>api orders</c>.
+    /// Defaults to <c>aspnetcore</c>.
+    /// </summary>
+    public Func<ApiDescription, string>? Category { get; set; }
+
+    /// <summary>
+    /// Gets or sets the operation name within its category, for example <c>get-by-id</c>. Collisions within a category get
+    /// a numeric suffix (<c>get-2</c>). Defaults to <c>aspnet_&lt;method&gt;_&lt;path&gt;</c>.
+    /// </summary>
+    public Func<ApiDescription, string>? Name { get; set; }
+
+    /// <summary>
+    /// Gets or sets the safety level of each operation. Defaults to the HTTP verb: <c>GET</c>/<c>HEAD</c> are
+    /// <see cref="AgentSafetyLevel.Safe"/>, <c>DELETE</c> is <see cref="AgentSafetyLevel.Dangerous"/> and every other verb
+    /// is <see cref="AgentSafetyLevel.Confirm"/>. Gated operations carry a <see cref="DangerousOperationConfirmationPolicy"/>,
+    /// and the read-only, destructive and idempotent hints follow the verb.
+    /// </summary>
+    public Func<ApiDescription, AgentSafetyLevel>? SafetyLevel { get; set; }
 }

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +88,7 @@ public static class OperationCatalogBuilderExtensions
         AspNetCoreApiExplorerOptions? options,
         Lazy<RequestDelegate>? pipeline)
     {
+        var shaped = options is not null;
         var settings = options ?? new AspNetCoreApiExplorerOptions();
         var usePipeline = settings.Invocation == AspNetCoreInvocationMode.Pipeline;
         if (usePipeline && pipeline is null)
@@ -97,6 +99,7 @@ public static class OperationCatalogBuilderExtensions
         var endpoints = endpointDataSources.SelectMany(static source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var discoveredEndpoints = new HashSet<RouteEndpoint>();
+        var registrations = new List<(ApiDescription Description, RouteEndpoint? Endpoint, IReadOnlyList<object> Metadata)>();
 
         foreach (var description in apiExplorer.ApiDescriptionGroups.Items.SelectMany(static group => group.Items)
                      .OrderBy(static description => description.HttpMethod, StringComparer.Ordinal)
@@ -118,26 +121,7 @@ public static class OperationCatalogBuilderExtensions
                 discoveredEndpoints.Add(endpoint);
             }
 
-            var name = CreateUniqueName(description.HttpMethod, description.RelativePath, names);
-            var metadata = description.ActionDescriptor.EndpointMetadata.Concat(endpoint?.Metadata ?? []).ToArray();
-            ApiEndpointTarget target = usePipeline
-                ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
-                : new DirectEndpointTarget(endpoint!, applicationServices, settings);
-            var invocation = new ApiEndpointInvocation(target, description.HttpMethod, description.RelativePath, $"{description.HttpMethod} /{description.RelativePath}");
-            var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
-            builder.Add(name,
-                invocation.CreateDelegate(description.ParameterDescriptions),
-                registration =>
-                {
-                    registration.DocumentationMethod = handler;
-                    registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
-                    registration.Category = "aspnetcore";
-                    registration.PolicyMetadata.AddRange(metadata);
-                    if (settings.UseEndpointAuthorizationPolicy)
-                    {
-                        registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
-                    }
-                });
+            registrations.Add((description, endpoint, description.ActionDescriptor.EndpointMetadata.Concat(endpoint?.Metadata ?? []).ToArray()));
         }
 
         // Minimal API descriptions are populated when the host starts. The in-process CLI deliberately
@@ -146,43 +130,94 @@ public static class OperationCatalogBuilderExtensions
         foreach (var endpoint in endpoints.Where(endpoint => !discoveredEndpoints.Contains(endpoint) && !endpoint.RoutePattern.Parameters.Any()))
         {
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
-            if (methods is null)
+            var path = endpoint.RoutePattern.RawText?.Trim('/');
+            if (methods is null || string.IsNullOrWhiteSpace(path))
             {
                 continue;
             }
 
             foreach (var httpMethod in methods.Where(static method => !string.Equals(method, "OPTIONS", StringComparison.OrdinalIgnoreCase)))
             {
-                var path = endpoint.RoutePattern.RawText?.Trim('/');
-                if (string.IsNullOrWhiteSpace(path))
+                var action = endpoint.Metadata.GetMetadata<ActionDescriptor>() ?? new ActionDescriptor { DisplayName = endpoint.DisplayName };
+                if (action.EndpointMetadata is null || action.EndpointMetadata.Count == 0)
                 {
-                    continue;
+                    action.EndpointMetadata = endpoint.Metadata.ToList();
                 }
 
-                ApiEndpointTarget target = usePipeline
-                    ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
-                    : new DirectEndpointTarget(endpoint, applicationServices, settings);
-                var invocation = new ApiEndpointInvocation(target, httpMethod, path, endpoint.DisplayName ?? path);
-                var handler = ResolveHandlerMethod(endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), endpoint);
-                builder.Add(CreateUniqueName(httpMethod, path, names),
-                    invocation.CreateDelegate([]), registration =>
-                    {
-                        registration.DocumentationMethod = handler;
-                        registration.FallbackDescription = $"Invokes ASP.NET Core {httpMethod} /{path}.";
-                        registration.Category = "aspnetcore";
-                        registration.PolicyMetadata.AddRange(endpoint.Metadata);
-                        if (settings.UseEndpointAuthorizationPolicy)
-                        {
-                            registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
-                        }
-                    });
+                var description = new ApiDescription { HttpMethod = httpMethod, RelativePath = path, ActionDescriptor = action };
+                registrations.Add((description, endpoint, endpoint.Metadata.ToArray()));
             }
+        }
+
+        var categoryNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (description, endpoint, metadata) in registrations)
+        {
+            if (settings.Include?.Invoke(description) == false)
+            {
+                continue;
+            }
+
+            var category = settings.Category?.Invoke(description) ?? "aspnetcore";
+            if (!categoryNames.TryGetValue(category, out var namesInCategory))
+            {
+                namesInCategory = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                categoryNames[category] = namesInCategory;
+            }
+
+            var name = settings.Name is { } nameFactory
+                ? MakeUnique(nameFactory(description), "-", namesInCategory)
+                : MakeUnique(CreateDefaultName(description.HttpMethod!, description.RelativePath!), "_", names);
+            ApiEndpointTarget target = usePipeline
+                ? new PipelineEndpointTarget(pipeline!, applicationServices, settings)
+                : new DirectEndpointTarget(endpoint!, applicationServices, settings);
+            var invocation = new ApiEndpointInvocation(target, description.HttpMethod!, description.RelativePath!, $"{description.HttpMethod} /{description.RelativePath}");
+            var handler = ResolveHandlerMethod(description.ActionDescriptor, endpoint);
+            var safety = shaped ? (settings.SafetyLevel ?? DefaultSafetyLevel)(description) : AgentSafetyLevel.Safe;
+            builder.Add(name,
+                invocation.CreateDelegate(description.ParameterDescriptions),
+                registration =>
+                {
+                    registration.DocumentationMethod = handler;
+                    registration.FallbackDescription = $"Invokes ASP.NET Core {description.HttpMethod} /{description.RelativePath}.";
+                    registration.Category = category;
+                    registration.PolicyMetadata.AddRange(metadata);
+                    if (settings.UseEndpointAuthorizationPolicy)
+                    {
+                        registration.InvocationPolicies.Add(new AspNetCoreEndpointAuthorizationPolicy(applicationServices));
+                    }
+
+                    if (shaped)
+                    {
+                        ApplyVerbSemantics(registration, description.HttpMethod!, safety);
+                    }
+                });
         }
 
         return builder;
     }
 
-    private static MethodInfo? ResolveHandlerMethod(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor? action, RouteEndpoint? endpoint)
+    /// <summary>The default for <see cref="AspNetCoreApiExplorerOptions.SafetyLevel"/>.</summary>
+    internal static AgentSafetyLevel DefaultSafetyLevel(ApiDescription description) => description.HttpMethod?.ToUpperInvariant() switch
+    {
+        "GET" or "HEAD" => AgentSafetyLevel.Safe,
+        "DELETE" => AgentSafetyLevel.Dangerous,
+        _ => AgentSafetyLevel.Confirm,
+    };
+
+    private static void ApplyVerbSemantics(OperationRegistrationOptions registration, string httpMethod, AgentSafetyLevel safety)
+    {
+        var method = httpMethod.ToUpperInvariant();
+        registration.SafetyLevel = safety;
+        registration.ReadOnly = method is "GET" or "HEAD";
+        registration.Destructive = method == "DELETE";
+        registration.Idempotent = method is "GET" or "HEAD" or "PUT" or "DELETE";
+        if (safety != AgentSafetyLevel.Safe)
+        {
+            registration.InvocationPolicies.Add(new DangerousOperationConfirmationPolicy());
+        }
+    }
+
+    private static MethodInfo? ResolveHandlerMethod(ActionDescriptor? action, RouteEndpoint? endpoint)
         => (action as Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor)?.MethodInfo ?? endpoint?.Metadata.GetMetadata<MethodInfo>();
 
     private static RouteEndpoint? FindEndpoint(ApiDescription description, IEnumerable<RouteEndpoint> endpoints)
@@ -193,14 +228,18 @@ public static class OperationCatalogBuilderExtensions
             endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(description.HttpMethod!, StringComparer.OrdinalIgnoreCase) == true);
     }
 
-    private static string CreateUniqueName(string method, string path, ISet<string> names)
+    private static string CreateDefaultName(string method, string path)
     {
         var stem = $"aspnet_{method}_{path}";
-        var name = new string(stem.Select(static character => char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_').ToArray()).Trim('_');
+        return new string(stem.Select(static character => char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_').ToArray()).Trim('_');
+    }
+
+    private static string MakeUnique(string name, string separator, ISet<string> names)
+    {
         if (names.Add(name)) return name;
         for (var suffix = 2; ; suffix++)
         {
-            var candidate = $"{name}_{suffix}";
+            var candidate = $"{name}{separator}{suffix}";
             if (names.Add(candidate)) return candidate;
         }
     }

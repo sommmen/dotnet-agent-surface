@@ -45,6 +45,8 @@ namespace DotNetAgentSurface.Hosting;
 /// </para>
 /// <para>
 /// Console logging is routed to standard error in both modes so it can never corrupt MCP stdio traffic or CLI output.
+/// While a CLI command runs, <see cref="Console.Out"/> is also redirected to standard error so third-party libraries
+/// that print diagnostics to the console cannot corrupt the result written to standard output.
 /// </para>
 /// </remarks>
 public sealed class AgentSurfaceApplication
@@ -402,6 +404,11 @@ public sealed class AgentSurfaceApplication
     private async Task<int> RunCliAsync(string[] args, CancellationToken cancellationToken)
     {
         var writers = CliWriters.Create(this);
+
+        // Libraries such as CAP's RabbitMQ transport write diagnostics straight to Console.Out; the result writer
+        // already holds the real stdout, so anything else written there goes to stderr and stdout stays parseable.
+        var originalConsoleOut = Console.Out;
+        Console.SetOut(TextWriter.Synchronized(writers.Error));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         ConsoleCancelEventHandler? onCancel = null;
         if (HandleCancelKeyPress)
@@ -437,6 +444,7 @@ public sealed class AgentSurfaceApplication
                 Console.CancelKeyPress -= onCancel;
             }
 
+            Console.SetOut(originalConsoleOut);
             writers.Dispose();
         }
     }
@@ -831,6 +839,8 @@ public sealed class AgentSurfaceApplication
             _error = error;
             _interactive = interactive;
         }
+
+        public TextWriter Error => _error;
 
         public static CliWriters Create(AgentSurfaceApplication application)
         {

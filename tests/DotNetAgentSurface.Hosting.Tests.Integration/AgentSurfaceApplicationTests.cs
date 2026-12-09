@@ -39,6 +39,40 @@ public sealed class AgentSurfaceApplicationTests
     }
 
     [Fact]
+    public async Task Cli_mode_sends_library_writes_to_Console_Out_to_stderr_so_stdout_stays_json()
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var original = Console.Out;
+        Console.SetOut(stdout);
+        int exitCode;
+        try
+        {
+            exitCode = await AgentSurfaceApplication.RunAsync(["cli", "noisy", "--output", "json"], app =>
+            {
+                app.Output = stdout;
+                app.Error = stderr;
+                app.HandleCancelKeyPress = false;
+                app.ConfigureServices(builder =>
+                {
+                    builder.Services.AddSingleton<NoisyOperations>();
+                    builder.Logging.ClearProviders();
+                });
+                app.ConfigureCatalog(_ => OperationCatalog.Discover(typeof(NoisyOperations)));
+            }, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        Assert.Equal(0, exitCode);
+        using var json = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+        Assert.Contains(json.RootElement.EnumerateObject(), property => string.Equals(property.Name, "orderId", StringComparison.OrdinalIgnoreCase) && property.Value.GetInt32() == 7);
+        Assert.Contains("noise from a library", stderr.ToString());
+    }
+
+    [Fact]
     public async Task Cli_mode_never_feeds_operation_arguments_to_host_configuration()
     {
         var probe = new Probe();
@@ -351,6 +385,18 @@ public sealed class AgentSurfaceApplicationTests
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
+
+    private sealed class NoisyOperations
+    {
+        [AgentOperation("noisy", "Writes library noise to Console.Out and returns an object")]
+        public async Task<NoisyResult> Noisy()
+        {
+            await Task.Run(() => Console.Out.WriteLine("noise from a library"));
+            return new NoisyResult(7);
+        }
+    }
+
+    public sealed record NoisyResult(int OrderId);
 
     private sealed class TestOperations(IConfiguration configuration)
     {

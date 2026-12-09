@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using DotNetAgentSurface.CommandLine;
 using DotNetAgentSurface.Core;
 
 namespace DotNetAgentSurface.CommandLine.Tests.Unit;

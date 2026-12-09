@@ -77,11 +77,7 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
     internal void RecordStored(string messageId, string? topic)
     {
-        var entry = Touch(messageId, topic);
-        lock (entry)
-        {
-            entry.IsStored = true;
-        }
+        Touch(messageId, topic);
     }
 
     internal void RecordEnqueued(MediumMessage message)
@@ -183,9 +179,9 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
                 Trim();
             }
 
-            if (scope is not null && entry.Scope is null)
+            if (scope is not null && entry.OwnerScope is null)
             {
-                entry.Scope = scope;
+                entry.OwnerScope = scope;
                 scope.Add(messageId);
             }
         }
@@ -232,13 +228,11 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
         public DateTimeOffset? DelayedUntil { get; set; }
 
-        public bool IsStored { get; set; }
-
         public bool IsInFlight { get; set; }
 
         public bool IsListed { get; set; }
 
-        public CapPublishScope? Scope { get; set; }
+        public CapPublishScope? OwnerScope { get; set; }
 
         public TaskCompletionSource<CapPublishStatus> Outcome { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

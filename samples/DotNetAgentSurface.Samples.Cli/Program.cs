@@ -2,11 +2,10 @@ using DotNetAgentSurface.Hosting;
 using DotNetAgentSurface.Core;
 using DotNetAgentSurface.Samples.TaskTracker;
 
-var services = new SingleServiceProvider(new TaskTrackerService());
 var catalog = OperationCatalog.Discover(
     XmlOperationDocumentationSource.ProbeAppBaseDirectory(),
     typeof(TaskTrackerService));
-return await AgentSurfaceCliHost.RunAsync(args, catalog, () => services, options =>
+return await AgentSurfaceCliHost.RunAsync(args, catalog, () => new SingleServiceProvider(new TaskTrackerService()), options =>
 {
     options.ExecutableName = "tasktracker-cli";
     options.SkillName = "tasktracker-cli";

@@ -81,48 +81,55 @@ public static class AgentSurfaceCliHost
             Console.CancelKeyPress += onCancel;
         }
 
-        int exitCode;
+        var exitCode = 0;
         Console.SetOut(Console.Error);
         try
         {
-            var result = await ExecuteAsync(args ?? [], catalog, lazy, options, cancellation.Token).ConfigureAwait(false);
-            Write(output, result.Output);
-            Write(error, result.Error);
-            exitCode = result.ExitCode;
-        }
-        catch (OperationCanceledException)
-        {
-            Write(error, "Operation was cancelled.");
-            exitCode = 130;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            Write(error, exception.Message);
-            exitCode = 1;
+            try
+            {
+                var result = await ExecuteAsync(args ?? [], catalog, lazy, options, cancellation.Token).ConfigureAwait(false);
+                var interactive = options.Output is null && !Console.IsOutputRedirected;
+                Write(output, result.Output, result.IsVerbatimOutput ? interactive : true);
+                Write(error, result.Error);
+                exitCode = result.ExitCode;
+            }
+            catch (OperationCanceledException)
+            {
+                Write(error, "Operation was cancelled.");
+                exitCode = 130;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Write(error, exception.Message);
+                exitCode = 1;
+            }
+            finally
+            {
+                if (onCancel is not null)
+                {
+                    Console.CancelKeyPress -= onCancel;
+                }
+            }
+
+            if (options.DisposeServices)
+            {
+                try
+                {
+                    await lazy.DisposeCreatedAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    Write(error, $"Failed to dispose services: {exception.Message}");
+                    if (exitCode == 0)
+                    {
+                        exitCode = 1;
+                    }
+                }
+            }
         }
         finally
         {
             Console.SetOut(originalOut);
-            if (onCancel is not null)
-            {
-                Console.CancelKeyPress -= onCancel;
-            }
-        }
-
-        if (options.DisposeServices)
-        {
-            try
-            {
-                await lazy.DisposeCreatedAsync().ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                Write(error, $"Failed to dispose services: {exception.Message}");
-                if (exitCode == 0)
-                {
-                    exitCode = 1;
-                }
-            }
         }
 
         return exitCode;
@@ -138,9 +145,9 @@ public static class AgentSurfaceCliHost
         if (SkillGeneratorCommand.CanHandle(args))
         {
             var name = options.SkillName ?? options.ExecutableName;
-            var generation = name is null
+            var generation = name is null && options.SkillDescription is null
                 ? null
-                : new SkillGenerationOptions(name, options.SkillDescription ?? $"Operate {name} through its generated CLI.", options.ExecutableName ?? name);
+                : CreateGeneration(name, options);
             return await SkillGeneratorCommand.ExecuteAsync(
                 args,
                 catalog,
@@ -154,7 +161,21 @@ public static class AgentSurfaceCliHost
         return await adapter.ExecuteAsync(args, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void Write(TextWriter writer, string? text)
+    private static SkillGenerationOptions CreateGeneration(string? name, AgentSurfaceCliHostOptions options)
+    {
+        var executable = options.ExecutableName ?? name ?? DefaultSkillName(options.SkillOutputDirectory);
+        var skillName = name ?? executable;
+        return new SkillGenerationOptions(skillName, options.SkillDescription ?? $"Operate {skillName} through its generated CLI.", executable);
+    }
+
+    private static string DefaultSkillName(string outputDirectory)
+    {
+        var segment = Path.GetFileName(outputDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var sanitized = string.IsNullOrWhiteSpace(segment) ? string.Empty : System.Text.RegularExpressions.Regex.Replace(segment, "[^A-Za-z0-9._-]+", "-").Trim('-');
+        return sanitized.Length == 0 ? "skill" : sanitized;
+    }
+
+    private static void Write(TextWriter writer, string? text, bool terminateWithNewline = true)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -162,7 +183,7 @@ public static class AgentSurfaceCliHost
         }
 
         writer.Write(text);
-        if (!text.EndsWith('\n'))
+        if (terminateWithNewline && !text.EndsWith('\n'))
         {
             writer.Write('\n');
         }

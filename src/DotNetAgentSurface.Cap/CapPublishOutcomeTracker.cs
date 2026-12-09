@@ -314,13 +314,14 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         lock (entry)
         {
             // The first resolution wins, matching what WaitForOutcomeAsync already returned.
-            if (!entry.Outcome.TrySetResult(status))
+            if (entry.Outcome.Task.IsCompleted)
             {
                 return;
             }
 
             entry.Status = status;
             entry.Error = error;
+            entry.Outcome.TrySetResult(status);
         }
     }
 

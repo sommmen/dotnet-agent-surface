@@ -853,7 +853,8 @@ public sealed class AgentSurfaceApplication
         private readonly bool _interactive;
         private readonly List<TextWriter> _owned = [];
 
-        private static readonly Lazy<StreamWriter> RedirectedError = new(static () => new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+        // Synchronized: result errors and routed library diagnostics from concurrent commands share this writer.
+        private static readonly Lazy<TextWriter> RedirectedError = new(static () => TextWriter.Synchronized(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true }));
 
         private CliWriters(TextWriter output, TextWriter error, bool interactive)
         {

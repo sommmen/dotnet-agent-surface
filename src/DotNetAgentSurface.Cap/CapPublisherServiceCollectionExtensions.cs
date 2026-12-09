@@ -56,7 +56,7 @@ public static class CapPublisherServiceCollectionExtensions
             (IMessageSender)Create(provider, sender),
             provider.GetRequiredService<CapPublishOutcomeTracker>()));
         Replace(services, publisher, provider => new TrackingCapPublisher(
-            new StorageInitializingCapPublisher((ICapPublisher)Create(provider, publisher)),
+            (ICapPublisher)Create(provider, publisher),
             provider.GetRequiredService<CapPublishOutcomeTracker>()));
         return services;
     }
@@ -78,86 +78,4 @@ public static class CapPublisherServiceCollectionExtensions
         ?? (descriptor.ImplementationType is { } type
             ? ActivatorUtilities.CreateInstance(provider, type)
             : throw new InvalidOperationException($"Cannot decorate the {descriptor.ServiceType.Name} registration."));
-}
-
-internal sealed class StorageInitializingCapPublisher(ICapPublisher inner) : ICapPublisher
-{
-    private readonly SemaphoreSlim _lock = new(1, 1);
-    private volatile bool _initialized;
-
-    public IServiceProvider ServiceProvider => inner.ServiceProvider;
-
-    public ICapTransaction? Transaction
-    {
-        get => inner.Transaction;
-        set => inner.Transaction = value;
-    }
-
-    public async Task PublishAsync<T>(string name, T? contentObj, string? callbackName = null, CancellationToken cancellationToken = default)
-    {
-        await EnsureStorageAsync(cancellationToken).ConfigureAwait(false);
-        await inner.PublishAsync(name, contentObj, callbackName, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task PublishAsync<T>(string name, T? contentObj, IDictionary<string, string?> headers, CancellationToken cancellationToken = default)
-    {
-        await EnsureStorageAsync(cancellationToken).ConfigureAwait(false);
-        await inner.PublishAsync(name, contentObj, headers, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task PublishDelayAsync<T>(TimeSpan delayTime, string name, T? contentObj, string? callbackName = null, CancellationToken cancellationToken = default)
-    {
-        await EnsureStorageAsync(cancellationToken).ConfigureAwait(false);
-        await inner.PublishDelayAsync(delayTime, name, contentObj, callbackName, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task PublishDelayAsync<T>(TimeSpan delayTime, string name, T? contentObj, IDictionary<string, string?> headers, CancellationToken cancellationToken = default)
-    {
-        await EnsureStorageAsync(cancellationToken).ConfigureAwait(false);
-        await inner.PublishDelayAsync(delayTime, name, contentObj, headers, cancellationToken).ConfigureAwait(false);
-    }
-
-    public void Publish<T>(string name, T? contentObj, string? callbackName = null) =>
-        PublishAsync(name, contentObj, callbackName).ConfigureAwait(false).GetAwaiter().GetResult();
-
-    public void Publish<T>(string name, T? contentObj, IDictionary<string, string?> headers) =>
-        PublishAsync(name, contentObj, headers).ConfigureAwait(false).GetAwaiter().GetResult();
-
-    public void PublishDelay<T>(TimeSpan delayTime, string name, T? contentObj, IDictionary<string, string?> headers) =>
-        PublishDelayAsync(delayTime, name, contentObj, headers).ConfigureAwait(false).GetAwaiter().GetResult();
-
-    public void PublishDelay<T>(TimeSpan delayTime, string name, T? contentObj, string? callbackName = null) =>
-        PublishDelayAsync(delayTime, name, contentObj, callbackName).ConfigureAwait(false).GetAwaiter().GetResult();
-
-    // CAP's bootstrapper creates the tables; without it the first outbox insert would hit a missing table. The
-    // initializers are idempotent, so a bootstrapper starting in the same process or another instance is harmless.
-    private async Task EnsureStorageAsync(CancellationToken cancellationToken)
-    {
-        if (_initialized)
-        {
-            return;
-        }
-
-        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_initialized)
-            {
-                return;
-            }
-
-            try
-            {
-                await inner.ServiceProvider.GetRequiredService<IStorageInitializer>().InitializeAsync(cancellationToken).ConfigureAwait(false);
-                _initialized = true;
-            }
-            catch (Exception exception) when (exception is not (InvalidOperationException or OperationCanceledException or OutOfMemoryException))
-            {
-            }
-        }
-        finally
-        {
-            _lock.Release();
-        }
-    }
 }

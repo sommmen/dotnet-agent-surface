@@ -23,6 +23,22 @@ public sealed class AgentSurfaceApplicationTests
     }
 
     [Fact]
+    public async Task Cli_default_invoker_runs_DI_registered_filters_and_prints_their_side_effects_on_stdout()
+    {
+        var probe = new Probe();
+        var result = await RunAsync(
+            ["cli", "connect", "--connection-name", "db1", "--output", "json"],
+            probe,
+            app => app.ConfigureServices(builder => builder.Services.AddSingleton<IOperationInvocationFilter, EventsFilter>()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.StartsWith("db1", result.Output);
+        Assert.Contains("\"events\"", result.Output);
+        Assert.Contains("m-1", result.Output);
+    }
+
+    [Fact]
     public async Task Cli_mode_never_feeds_operation_arguments_to_host_configuration()
     {
         var probe = new Probe();
@@ -317,6 +333,12 @@ public sealed class AgentSurfaceApplicationTests
             probe.CliHostedServiceStopped = true;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class EventsFilter : OperationInvocationFilter
+    {
+        public override ValueTask<OperationInvocationResult> OnInvokedAsync(OperationInvocationFilterContext context, OperationInvocationResult result) =>
+            new(result with { SideEffects = new Dictionary<string, object?> { ["events"] = new[] { "m-1" } } });
     }
 
     private sealed class CancelOnStart(CancellationTokenSource cancellation) : IHostedService

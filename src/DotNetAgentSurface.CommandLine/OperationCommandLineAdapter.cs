@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DotNetAgentSurface.Core;
 
@@ -401,12 +402,13 @@ public sealed class OperationCommandLineAdapter
                 : FormatOperationError(invocation.IsConfirmationRequired
                     ? $"{invocation.Error} {ConfirmationHint(operation, state)}"
                     : invocation.Error);
-            return CommandLineExecutionResult.Failure(error, invocation.IsCancelled ? 130 : invocation.IsUsageError ? 2 : 1);
+            var failureOutput = RendersSideEffects(invocation, state) ? RenderSideEffects(invocation.SideEffects, state) : string.Empty;
+            return new CommandLineExecutionResult(invocation.IsCancelled ? 130 : invocation.IsUsageError ? 2 : 1, failureOutput, error);
         }
 
         if (operation.IsIdempotent && invocation.Value is OperationNoOp noOp)
         {
-            return CommandLineExecutionResult.Success(noOp.Message);
+            return CommandLineExecutionResult.Success(AppendSideEffects(noOp.Message, invocation, state));
         }
 
         if (invocation.Value is string text)
@@ -416,13 +418,13 @@ public sealed class OperationCommandLineAdapter
                 return CommandLineExecutionResult.Failure(unsupportedText, 2);
             }
 
-            return CommandLineExecutionResult.Success(text) with { IsVerbatimOutput = true };
+            return CommandLineExecutionResult.Success(AppendSideEffects(text, invocation, state)) with { IsVerbatimOutput = true };
         }
 
         var explicitFormat = state.Renderer is not null || state.Fields is not null || state.Full;
         if (!explicitFormat && invocation.Value is not null && _options.ResultRenderer?.Invoke(operation, invocation.Value) is { } rendered)
         {
-            return CommandLineExecutionResult.Success(rendered);
+            return CommandLineExecutionResult.Success(AppendSideEffects(rendered, invocation, state));
         }
 
         if (!_useAxiOutputContract && !explicitFormat)
@@ -433,8 +435,44 @@ public sealed class OperationCommandLineAdapter
         }
 
         var projection = AgentOutputProjector.Project(invocation.Value, state.Fields, state.Full);
+        if (invocation.SideEffects.Count > 0)
+        {
+            projection = MergeSideEffects(projection, invocation.SideEffects);
+        }
+
         var renderer = state.Renderer ?? _defaultRenderer;
         return CommandLineExecutionResult.Success(renderer.Render(projection));
+    }
+
+    private bool RendersSideEffects(OperationInvocationResult invocation, GlobalState state) =>
+        invocation.SideEffects.Count > 0
+        && (_useAxiOutputContract || state.Renderer is not null || state.Fields is not null || state.Full);
+
+    private string AppendSideEffects(string output, OperationInvocationResult invocation, GlobalState state) =>
+        RendersSideEffects(invocation, state)
+            ? output + "\n\n" + RenderSideEffects(invocation.SideEffects, state)
+            : output;
+
+    private string RenderSideEffects(IReadOnlyDictionary<string, object?> sideEffects, GlobalState state) =>
+        (state.Renderer ?? _defaultRenderer).Render(ProjectSideEffects(sideEffects));
+
+    private static JsonObject ProjectSideEffects(IReadOnlyDictionary<string, object?> sideEffects) =>
+        AgentOutputProjector.Project(sideEffects, null, includeFullValues: true) as JsonObject ?? new JsonObject();
+
+    private static JsonNode MergeSideEffects(JsonNode? projection, IReadOnlyDictionary<string, object?> sideEffects)
+    {
+        var target = projection is JsonObject root && !sideEffects.Keys.Any(root.ContainsKey)
+            ? root
+            : new JsonObject { ["result"] = projection };
+        var block = ProjectSideEffects(sideEffects);
+        foreach (var key in block.Select(static property => property.Key).ToArray())
+        {
+            var node = block[key];
+            block.Remove(key);
+            target[key] = node;
+        }
+
+        return target;
     }
 
     private static string ConfirmationHint(OperationDescriptor operation, GlobalState state) =>

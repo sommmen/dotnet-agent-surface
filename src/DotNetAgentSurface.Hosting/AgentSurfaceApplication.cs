@@ -782,9 +782,16 @@ public sealed class AgentSurfaceApplication
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IOperationInvocationPolicy, DangerousOperationConfirmationPolicy>());
         builder.Services.TryAddSingleton(BuildCatalog);
-        builder.Services.TryAddSingleton(static services => new OperationInvoker(
-            services,
-            policies: services.GetServices<IOperationInvocationPolicy>()));
+        builder.Services.TryAddSingleton(static services =>
+        {
+            var invokerOptions = new OperationInvokerOptions();
+            foreach (var filter in services.GetServices<IOperationInvocationFilter>())
+            {
+                invokerOptions.Filters.Add(filter);
+            }
+
+            return new OperationInvoker(services, policies: services.GetServices<IOperationInvocationPolicy>(), options: invokerOptions);
+        });
         builder.Services.TryAddSingleton(static services => new McpOperationAdapter(
             services.GetRequiredService<OperationCatalog>().ForSurface(AgentSurface.Mcp),
             services.GetRequiredService<OperationInvoker>()));

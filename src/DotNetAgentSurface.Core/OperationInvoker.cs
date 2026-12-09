@@ -454,6 +454,15 @@ public sealed record OperationInvocationResult(bool Succeeded, bool IsCancelled,
     /// </summary>
     public bool IsConfirmationRequired { get; init; }
 
+    /// <summary>
+    /// Gets named reports of side effects the invocation caused, such as messages it published, attached by an
+    /// <see cref="IOperationInvocationFilter"/> to a successful or failed result. Each entry is a JSON-serializable
+    /// value; the CLI renders every entry as a root property of its output. Empty by default.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?> SideEffects { get; init; } = EmptySideEffects;
+
+    private static readonly IReadOnlyDictionary<string, object?> EmptySideEffects = new Dictionary<string, object?>();
+
     public static OperationInvocationResult Success(object? value) => new(true, false, value, null);
 
     public static OperationInvocationResult Failure(string error) => new(false, false, null, error);

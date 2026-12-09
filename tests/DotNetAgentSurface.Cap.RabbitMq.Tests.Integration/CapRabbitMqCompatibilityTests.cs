@@ -26,6 +26,7 @@ public sealed class CapRabbitMqCompatibilityTests
         Assert.SkipWhen(
             string.IsNullOrWhiteSpace(uri),
             $"Set {UriEnvironmentVariable} to an AMQP URI to run the opt-in CAP RabbitMQ suite.");
+        var brokerUri = new Uri(uri!);
 
         var unique = Guid.NewGuid().ToString("N");
         var topic = $"dotnet-agent-surface.e2e.{unique}";
@@ -48,7 +49,7 @@ public sealed class CapRabbitMqCompatibilityTests
                 rabbit.QueueOptions.Durable = false;
                 rabbit.QueueOptions.AutoDelete = true;
                 rabbit.QueueArguments.MessageTTL = 60_000;
-                rabbit.ConnectionFactoryOptions = factory => factory.Uri = new Uri(uri);
+                rabbit.ConnectionFactoryOptions = factory => factory.Uri = brokerUri;
             });
         });
 
@@ -96,9 +97,17 @@ public sealed class CapRabbitMqCompatibilityTests
         }
         finally
         {
+            using var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             foreach (var service in Enumerable.Reverse(started))
             {
-                await service.StopAsync(CancellationToken.None);
+                try
+                {
+                    await service.StopAsync(stopTimeout.Token);
+                }
+                catch (Exception)
+                {
+                    // Keep stopping the remaining services so their broker connections are released.
+                }
             }
         }
     }

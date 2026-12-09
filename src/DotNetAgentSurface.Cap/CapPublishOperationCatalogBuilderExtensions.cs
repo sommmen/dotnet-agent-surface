@@ -79,6 +79,11 @@ public static class CapPublishOperationCatalogBuilderExtensions
                     messageHeaders[Headers.CallbackName] = callbackName;
                 }
 
+                if (delaySeconds is < 0)
+                {
+                    throw new OperationUsageException("delaySeconds must not be negative.");
+                }
+
                 DateTimeOffset? delayedUntil = null;
                 if (delaySeconds is > 0)
                 {

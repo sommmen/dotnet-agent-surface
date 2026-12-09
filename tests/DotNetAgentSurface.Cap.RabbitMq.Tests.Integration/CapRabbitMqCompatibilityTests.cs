@@ -48,7 +48,7 @@ public sealed class CapRabbitMqCompatibilityTests
                 rabbit.QueueOptions.Durable = false;
                 rabbit.QueueOptions.AutoDelete = true;
                 rabbit.QueueArguments.MessageTTL = 60_000;
-                rabbit.ConnectionFactoryOptions = factory => factory.Uri = new Uri(uri!);
+                rabbit.ConnectionFactoryOptions = factory => factory.Uri = new Uri(uri);
             });
         });
 

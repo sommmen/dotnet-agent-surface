@@ -27,7 +27,6 @@ public sealed class SnakeOrder
 }
 
 public sealed record Received(
-    string Handler,
     int OrderId,
     string? Customer,
     Guid ScopeId,
@@ -53,7 +52,6 @@ public sealed class OrderSubscriber(RecordingSink sink, ScopeMarker marker) : IC
     public string OnOrderCreated(OrderCreated order, [FromCap] CapHeader header, CancellationToken cancellationToken)
     {
         sink.Received.Enqueue(new Received(
-            nameof(OrderSubscriber),
             order.OrderId,
             order.Customer,
             marker.Id,
@@ -94,7 +92,7 @@ public sealed class WildcardSubscriber(RecordingSink sink) : ICapSubscribe
     [CapSubscribe("audit.#")]
     public void OnAudit(AuditMessage message, [FromCap] CapHeader header)
     {
-        sink.Received.Enqueue(new Received(nameof(WildcardSubscriber), 0, message.Message, Guid.Empty, null, header[DotNetCore.CAP.Messages.Headers.MessageName], default));
+        sink.Received.Enqueue(new Received(0, message.Message, Guid.Empty, null, header[DotNetCore.CAP.Messages.Headers.MessageName], default));
     }
 }
 
@@ -155,7 +153,7 @@ public sealed class SnakeSubscriber(RecordingSink sink) : ICapSubscribe
     [CapSubscribe("snake.order")]
     public void OnOrder(SnakeOrder order)
     {
-        sink.Received.Enqueue(new Received(nameof(SnakeSubscriber), order.OrderId, null, Guid.Empty, null, null, default));
+        sink.Received.Enqueue(new Received(order.OrderId, null, Guid.Empty, null, null, default));
     }
 }
 

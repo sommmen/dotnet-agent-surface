@@ -19,14 +19,17 @@ src/
   DotNetAgentSurface.AspNetCore/   ApiExplorer discovery satellite
   DotNetAgentSurface.Hangfire/     Hangfire recurring-job discovery satellite
   DotNetAgentSurface.SignalR/      SignalR server-to-client messaging satellite
+  DotNetAgentSurface.Cap/          DotNetCore.CAP publish and direct consumer execution satellite
 tests/
   DotNetAgentSurface.Core.Tests.Unit/                       Core, MCP, and cross-adapter test suite
   DotNetAgentSurface.CommandLine.Tests.Unit/                CLI/AXI output contract and argument tests
   DotNetAgentSurface.AspNetCore.Tests.Unit/                 ApiExplorer satellite tests
   DotNetAgentSurface.Hangfire.Tests.Unit/                   Hangfire satellite tests
   DotNetAgentSurface.SignalR.Tests.Unit/                    SignalR satellite tests
+  DotNetAgentSurface.Cap.Tests.Unit/                        CAP satellite tests (in-memory CAP storage and queue)
   DotNetAgentSurface.Hosting.Tests.Integration/             Host tests and end-to-end runs of the CliAndMcp sample
   DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/  Opt-in SQL Server compatibility runs for the Hangfire satellite (Testcontainers)
+  DotNetAgentSurface.Cap.RabbitMq.Tests.Integration/        Opt-in RabbitMQ run for the CAP satellite (DOTNETAGENTSURFACE_CAP_RABBITMQ_URI)
 samples/  Runnable sample hosts (see the Samples section)
 docs/
   development/  Design slices and the ongoing-work tracker (linked below)

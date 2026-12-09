@@ -99,6 +99,7 @@ Keeping the MCP server outside a WinForms or WPF process prevents protocol traff
 | `DotNetAgentSurface.AspNetCore` | Discovers operations from ASP.NET Core [API Explorer](docs/aspnetcore.md), or serves any route through generic [get/post/outes commands](docs/aspnetcore.md#generic-http-commands) |
 | `DotNetAgentSurface.Hangfire` | Exposes [Hangfire](docs/hangfire.md) recurring and class-based jobs |
 | `DotNetAgentSurface.SignalR` | Server-to-client SignalR send operations |
+| `DotNetAgentSurface.Cap` | Publishes [DotNetCore.CAP](docs/cap.md) events and runs CAP consumers directly |
 
 Descriptions can come from XML comments instead of repeating them in the attribute; see [Descriptions from XML comments](docs/xml-descriptions.md).
 
@@ -129,7 +130,7 @@ Descriptions can come from XML comments instead of repeating them in the attribu
 ## Where next
 
 - [Samples](samples/README.md): runnable hosts for every surface, with commands.
-- [CLI output, flags and hosting](docs/cli-usage.md), [ASP.NET Core API Explorer](docs/aspnetcore.md), [Hangfire](docs/hangfire.md), [XML descriptions](docs/xml-descriptions.md).
+- [CLI output, flags and hosting](docs/cli-usage.md), [ASP.NET Core API Explorer](docs/aspnetcore.md), [Hangfire](docs/hangfire.md), [CAP](docs/cap.md), [XML descriptions](docs/xml-descriptions.md).
 - [Testing prerelease packages](docs/prerelease-packages.md) and the [local package workflow](docs/local-packages.md).
 - [DEVELOPMENT.md](DEVELOPMENT.md): architecture, build, test and design documents in [docs/development](docs/development).
 - [Open issues](https://github.com/sommmen/dotnet-agent-surface/issues) and [CHANGELOG.md](CHANGELOG.md).

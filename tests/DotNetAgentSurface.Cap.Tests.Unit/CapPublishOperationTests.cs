@@ -296,6 +296,24 @@ public sealed class CapPublishOperationTests
     }
 
     [Fact]
+    public async Task Unreachable_probe_endpoint_fails_publish_without_storing()
+    {
+        var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        closed.Start();
+        var endpoint = closed.LocalEndpoint;
+        closed.Stop();
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeEndpoint = endpoint);
+        var topic = $"orders.probe-{Guid.NewGuid():N}";
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = topic });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(endpoint.ToString()!, result.Error);
+        Assert.Contains("Nothing was published", result.Error);
+        Assert.Empty(await StoredMessagesAsync(provider, topic));
+    }
+
+    [Fact]
     public async Task Hanging_sender_times_out_with_stored_not_confirmed_sent()
     {
         await using var provider = CapTestHost.BuildPublisherProvider(

@@ -17,6 +17,17 @@ public sealed class CapPublisherRuntimeOptions
     public string? DisabledReason { get; set; }
 
     /// <summary>
+    /// Gets or sets an optional broker endpoint probed with a TCP connect before the first publish. When it cannot be
+    /// reached within <see cref="ProbeTimeout"/>, the runtime behaves as disabled for the rest of the process: nothing
+    /// is stored or sent, and every publish is reported as <see cref="CapPublishStatus.Skipped"/> with the probe failure
+    /// (or <see cref="DisabledReason"/> when set). <see langword="null"/> (the default) skips the probe.
+    /// </summary>
+    public System.Net.EndPoint? ProbeEndpoint { get; set; }
+
+    /// <summary>Gets or sets how long the <see cref="ProbeEndpoint"/> connect may take. Defaults to 2 seconds.</summary>
+    public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Gets or sets how long the runtime waits for in-flight sends, both after each operation (before its side-effect
     /// report is attached) and once more when the host is disposed. A send still unconfirmed by then is abandoned and
     /// reported as pending. Defaults to 5 seconds.

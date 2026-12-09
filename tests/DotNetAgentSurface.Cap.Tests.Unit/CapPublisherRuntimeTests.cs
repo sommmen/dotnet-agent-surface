@@ -225,6 +225,47 @@ public sealed class CapPublisherRuntimeTests
     }
 
     [Fact]
+    public async Task Unreachable_probe_endpoint_skips_quickly_with_the_reason_and_stores_nothing()
+    {
+        var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        closed.Start();
+        var endpoint = (System.Net.IPEndPoint)closed.LocalEndpoint;
+        closed.Stop();
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options =>
+        {
+            options.ProbeEndpoint = endpoint;
+            options.ProbeTimeout = TimeSpan.FromSeconds(2);
+        });
+        var topic = $"orders.probe-{Guid.NewGuid():N}";
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await CapTestHost.RunAsync(provider, PublishingCatalog(publisher => publisher.PublishAsync(topic, new OrderCreated { OrderId = 30 })), PublishingOperation);
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"took {stopwatch.Elapsed}");
+        Assert.True(result.Succeeded, result.Error);
+        var skipped = Assert.Single(Events(result).Pending);
+        Assert.Equal(CapPublishStatus.Skipped, skipped.Status);
+        Assert.Contains(endpoint.ToString(), skipped.Error);
+        var stored = await provider.GetRequiredService<DotNetCore.CAP.Persistence.IDataStorage>().GetMonitoringApi()
+            .GetMessagesAsync(new DotNetCore.CAP.Monitoring.MessageQueryDto { MessageType = MessageType.Publish, CurrentPage = 0, PageSize = 50 });
+        Assert.DoesNotContain(stored.Items ?? [], message => message.Name.EndsWith(topic, StringComparison.Ordinal));
+        Assert.Empty(provider.GetRequiredService<RecordingTransport>().Sent);
+    }
+
+    [Fact]
+    public async Task Reachable_probe_endpoint_publishes_normally()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeEndpoint = listener.LocalEndpoint);
+
+        var result = await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(CapPublishStatus.Sent, Assert.Single(Events(result).Published).Status);
+    }
+
+    [Fact]
     public async Task Disabled_runtime_skips_a_transactional_publish_without_storing()
     {
         await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.Enabled = false);

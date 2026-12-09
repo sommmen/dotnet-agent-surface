@@ -124,6 +124,13 @@ reported as `Skipped` with `DisabledReason` and the topic including `TopicNamePr
 `publish-cap-message`, which fails with the reason. Use this when the CLI must not emit events, for example because the
 broker is unreachable from where it runs.
 
+To detect an unreachable broker without waiting for a send to fail, set `ProbeEndpoint` (for example
+`new DnsEndPoint("rabbitmq.example", 5672)`). Before the first publish, the runtime opens one TCP connection to it,
+bounded by `ProbeTimeout` (default 2 seconds). When that fails, the runtime behaves as disabled for the rest of the
+process: nothing is stored or sent, and each publish is `Skipped`, its reason being `DisabledReason` when set or else the
+probe failure (for example `the broker at 127.0.0.1:5999 is unreachable: ...`). The probe checks only that the port
+accepts connections; wrong credentials or a missing vhost still surface as `Failed`.
+
 `FlushTimeout` (default 5 seconds) bounds every wait the runtime adds. After each operation it waits that long for the
 operation's in-flight sends before attaching the report. When the host is disposed, it waits that long once more and
 then stops the dispatcher. A delayed message still queued in memory is then reset to `Delayed` in storage for another

@@ -23,9 +23,63 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
     {
     }
 
-    public bool IsEnabled => _options.Enabled;
+    private readonly Lock _probeLock = new();
+    private bool _probed;
+    private string? _probeFailure;
 
-    public string? DisabledReason => _options.Enabled ? null : _options.DisabledReason;
+    public bool IsEnabled => _options.Enabled && ProbeFailure is null;
+
+    public string? DisabledReason => !_options.Enabled ? _options.DisabledReason : ProbeFailure is { } failure ? _options.DisabledReason ?? failure : null;
+
+    // Probed once, on first use, so a process pays the connect at most once and only when it publishes.
+    private string? ProbeFailure
+    {
+        get
+        {
+            if (Volatile.Read(ref _probed))
+            {
+                return _probeFailure;
+            }
+
+            lock (_probeLock)
+            {
+                if (!_probed)
+                {
+                    _probeFailure = Probe(_options);
+                    Volatile.Write(ref _probed, true);
+                }
+
+                return _probeFailure;
+            }
+        }
+    }
+
+    private static string? Probe(CapPublisherRuntimeOptions options)
+    {
+        if (options is not { Enabled: true, ProbeEndpoint: { } endpoint })
+        {
+            return null;
+        }
+
+        var timeout = NormalizeTimeout(options.ProbeTimeout);
+        using var socket = endpoint is System.Net.DnsEndPoint
+            ? new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+            : new System.Net.Sockets.Socket(endpoint.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+        using var cancellation = timeout == Timeout.InfiniteTimeSpan ? new CancellationTokenSource() : new CancellationTokenSource(timeout);
+        try
+        {
+            socket.ConnectAsync(endpoint, cancellation.Token).AsTask().GetAwaiter().GetResult();
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return $"the broker at {endpoint} did not accept a connection within {timeout.TotalSeconds:0.###}s";
+        }
+        catch (Exception exception)
+        {
+            return $"the broker at {endpoint} is unreachable: {FirstLine(exception.GetBaseException().Message) ?? exception.GetType().Name}";
+        }
+    }
 
     internal TimeSpan FlushTimeout => _options.FlushTimeout;
 

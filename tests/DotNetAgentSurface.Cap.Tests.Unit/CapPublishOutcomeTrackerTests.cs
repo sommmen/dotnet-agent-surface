@@ -53,7 +53,8 @@ public sealed class CapPublishOutcomeTrackerTests
         var evictedBeforeWaiting = 0;
         var sent = 0;
 
-        await Parallel.ForAsync(0, 2000, TestContext.Current.CancellationToken, async (i, cancellationToken) =>
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = TestContext.Current.CancellationToken };
+        await Parallel.ForAsync(0, 2000, parallelOptions, async (i, cancellationToken) =>
         {
             var message = Message($"message-{i}");
             tracker.RecordEnqueued(message);

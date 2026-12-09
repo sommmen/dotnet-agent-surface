@@ -853,6 +853,8 @@ public sealed class AgentSurfaceApplication
         private readonly bool _interactive;
         private readonly List<TextWriter> _owned = [];
 
+        private static readonly Lazy<StreamWriter> RedirectedError = new(static () => new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+
         private CliWriters(TextWriter output, TextWriter error, bool interactive)
         {
             _output = output;
@@ -886,8 +888,8 @@ public sealed class AgentSurfaceApplication
             {
                 if (Console.IsErrorRedirected)
                 {
-                    // Not owned: flows started during the command keep it as their Console.Out route after the command ends.
-                    error = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
+                    // Shared and never disposed: flows started during the command keep it as their Console.Out route after the command ends.
+                    error = RedirectedError.Value;
                 }
                 else
                 {

@@ -32,6 +32,7 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
     public string? DisabledReason => !_options.Enabled ? _options.DisabledReason : ProbeFailure is { } failure ? _options.DisabledReason ?? failure : null;
 
     // Probed once, on first use, so a process pays the connect at most once and only when it publishes.
+    // The probe blocks the first caller (and callers waiting on the lock) for at most ProbeTimeout; IsEnabled is synchronous by contract.
     private string? ProbeFailure
     {
         get
@@ -299,11 +300,15 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
     {
         lock (entry)
         {
+            // The first resolution wins, matching what WaitForOutcomeAsync already returned.
+            if (!entry.Outcome.TrySetResult(status))
+            {
+                return;
+            }
+
             entry.Status = status;
             entry.Error = error;
         }
-
-        entry.Outcome.TrySetResult(status);
     }
 
     internal sealed class Entry(string messageId)

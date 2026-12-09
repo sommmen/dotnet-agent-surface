@@ -1,4 +1,4 @@
-using DotNetAgentSurface.CommandLine;
+using DotNetAgentSurface.Hosting;
 using DotNetAgentSurface.Core;
 using DotNetAgentSurface.Hangfire;
 using Hangfire;
@@ -30,27 +30,7 @@ var catalog = new OperationCatalogBuilder()
     // real PerformContext automatically, so no bespoke IServiceProvider is needed even here.
     .RegisterWorkflowTests<PerformContextWorkflowJob>(new NullServiceProvider(), [typeof(ArchiveOldRecordsJob).Assembly])
     .Build();
-var invoker = new OperationInvoker(
-    new NullServiceProvider(),
-    policies: [new DangerousOperationConfirmationPolicy()]);
-var adapter = new OperationCommandLineAdapter(catalog, invoker);
-
-var result = SkillGeneratorCommand.CanHandle(args)
-    ? await SkillGeneratorCommand.ExecuteAsync(args, catalog, outputDirectoryDefault: "skill")
-    : await adapter.ExecuteAsync(args);
-
-if (!string.IsNullOrEmpty(result.Output))
-{
-    Console.Out.WriteLine(result.Output);
-}
-
-if (!string.IsNullOrEmpty(result.Error))
-{
-    Console.Error.WriteLine(result.Error);
-}
-
-return result.ExitCode;
-
+return await AgentSurfaceCliHost.RunAsync(args, catalog, () => new NullServiceProvider());
 internal static class SampleJobs
 {
     public static void CleanUp()

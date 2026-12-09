@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (DotNetAgentSurface.Hosting)
+
+- New `AgentSurfaceCliHost.RunAsync(args, catalog, Func<IServiceProvider>, configure)` ([#158](https://github.com/sommmen/dotnet-agent-surface/issues/158)) hosts a catalog as a CLI for an application that owns its composition root. The service factory runs at most once and only when an operation runs, so help, `generate`, `check` and `skill` never build the graph. TOON is the default renderer, results go to standard output and errors to standard error, other `Console.Out` writes during the run go to standard error, `DangerousOperationConfirmationPolicy` is applied, Ctrl+C cancels the operations, and the created provider is disposed unless `DisposeServices` is `false`. The Cli and Hangfire.Cli samples use it, so the Hangfire sample now prints TOON.
+
 ### Added (DotNetAgentSurface.Cap)
 
 - New `DotNetAgentSurface.Cap` package ([#148](https://github.com/sommmen/dotnet-agent-surface/issues/148)) for applications that use [DotNetCore.CAP](https://github.com/dotnetcore/CAP) (`net10.0`, `DotNetCore.CAP` 10.0.0 or later). `AddCapPublishOperation` adds `publish-cap-message` (name, JSON payload, optional headers, callback name and delay; `Confirm` by default). `AddCapConsumerOperations` discovers `[CapSubscribe]` methods and adds one typed `run-cap-consumer-<topic>` operation each, and `AddCapConsumerRunnerOperations` adds `list-cap-consumers` and `run-cap-consumer` for wildcard topics. A consumer runs in-process through CAP's own subscribe invoker, bypassing the broker and storage; callbacks are never published. See [docs/cap.md](docs/cap.md). Package baseline validation is disabled for this package until its first preview is published.

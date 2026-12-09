@@ -812,7 +812,7 @@ public sealed class OperationCommandLineAdapter
         return byKey;
     }
 
-    private static Dictionary<string, ExpansionGroup> ExpansionGroups(
+    private Dictionary<string, ExpansionGroup> ExpansionGroups(
         OperationParameterDescriptor[] parameters,
         Dictionary<string, OperationParameterDescriptor> byKey)
     {
@@ -821,7 +821,7 @@ public sealed class OperationCommandLineAdapter
                      .GroupBy(static parameter => parameter.ExpandedFrom!, StringComparer.Ordinal))
         {
             var key = OperationNaming.ToMatchKey(group.Key);
-            if (!byKey.ContainsKey(key))
+            if (!byKey.ContainsKey(key) && !IsReservedFlagKey(key, byKey))
             {
                 groups[key] = new ExpansionGroup(group.Key, group.ToArray());
             }
@@ -829,6 +829,15 @@ public sealed class OperationCommandLineAdapter
 
         return groups;
     }
+
+    private bool IsReservedFlagKey(string key, Dictionary<string, OperationParameterDescriptor> byKey) =>
+        OutputKeys.Contains(key)
+        || key is "fields" or "help"
+        || IsBooleanBuiltin(key)
+        || _hostOptions.ContainsKey(key)
+        || (key.StartsWith("no", StringComparison.Ordinal)
+            && byKey.TryGetValue(key.Substring(2), out var negated)
+            && CommandLineValueConverter.IsBoolean(negated.ParameterType));
 
     private static JsonElement ParseGroupJson(ExpansionGroup group, string text)
     {
@@ -1123,7 +1132,7 @@ public sealed class OperationCommandLineAdapter
             lines.Add(string.Empty);
             lines.Add("Operation flags:");
             lines.AddRange(parameters.Select(RenderParameterHelp));
-            lines.AddRange(ExpansionGroups(parameters, IndexByMatchKey(parameters)).Values.Select(static group =>
+            lines.AddRange(ExpansionGroups(parameters, IndexByMatchKey(parameters)).Values.Select(group =>
                 $"  --{OperationNaming.ToKebabCase(group.Name)} <json> (optional) - all of the above {group.Name} members as one JSON object; explicit flags win"));
         }
 

@@ -146,7 +146,7 @@ public static class CapConsumerOperationCatalogBuilderExtensions
                     candidate.Attribute.Group,
                     candidate.ImplTypeInfo.FullName ?? candidate.ImplTypeInfo.Name,
                     candidate.MethodInfo.Name,
-                    candidate.Parameters.Where(parameter => !parameter.IsFromCap && !typeof(DotNetCore.CAP.CapHeader).IsAssignableFrom(parameter.ParameterType))
+                    candidate.Parameters.Where(parameter => !parameter.IsFromCap && !typeof(CapHeader).IsAssignableFrom(parameter.ParameterType))
                         .Select(parameter => parameter.ParameterType.FullName ?? parameter.ParameterType.Name)
                         .FirstOrDefault()))
                 .OrderBy(info => info.Topic, StringComparer.Ordinal)

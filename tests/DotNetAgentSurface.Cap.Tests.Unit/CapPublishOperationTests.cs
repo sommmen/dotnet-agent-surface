@@ -1,7 +1,11 @@
 using System.Text.Json;
+using DotNetAgentSurface.CommandLine;
 using DotNetAgentSurface.Core;
 using DotNetCore.CAP;
 using DotNetCore.CAP.Messages;
+using DotNetCore.CAP.Monitoring;
+using DotNetCore.CAP.Persistence;
+using DotNetCore.CAP.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -204,6 +208,158 @@ public sealed class CapPublishOperationTests
         }
 
         throw new TimeoutException("The subscriber did not receive the published message.");
+    }
+
+    private static bool IsAllowedTopic(string topic) => topic.StartsWith("orders.", StringComparison.Ordinal);
+
+    private static OperationCatalog RuntimeCatalog(TimeSpan? sendTimeout = null) =>
+        new OperationCatalogBuilder()
+            .AddCapPublishOperation(o =>
+            {
+                o.OperationName = "publish";
+                o.Category = "cap";
+                o.AllowedTopics = IsAllowedTopic;
+                o.SendTimeout = sendTimeout ?? TimeSpan.FromSeconds(10);
+            })
+            .Build();
+
+    private static async Task<IReadOnlyList<MessageDto>> StoredMessagesAsync(IServiceProvider provider, string topic, string? status = null)
+    {
+        var page = await provider.GetRequiredService<IDataStorage>().GetMonitoringApi()
+            .GetMessagesAsync(new MessageQueryDto { MessageType = MessageType.Publish, Name = topic, StatusName = status, CurrentPage = 0, PageSize = 50 });
+        return page.Items?.Where(message => message.Name == topic).ToList() ?? [];
+    }
+
+    [Fact]
+    public async Task Publish_without_bootstrapper_reports_Sent_with_prefixed_topic_and_id()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(capOptions: options => options.TopicNamePrefix = "dev");
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = "orders.created", payload = new { orderId = 1 } });
+
+        Assert.True(result.Succeeded, result.Error);
+        var published = Assert.IsType<CapPublishResult>(result.Value);
+        Assert.Equal("orders.created", published.Name);
+        Assert.Equal("dev.orders.created", published.Topic);
+        Assert.False(string.IsNullOrEmpty(published.MessageId));
+        Assert.Equal(CapPublishStatus.Sent, published.Status);
+        Assert.Null(published.Error);
+        Assert.Single(provider.GetRequiredService<RecordingTransport>().Sent);
+    }
+
+    [Fact]
+    public async Task Failing_sender_fails_operation_with_first_line_reason_and_row_Failed()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(configure: services => services.AddSingleton<ITransport, FailingTransport>());
+
+        var topic = $"orders.failing-{Guid.NewGuid():N}";
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = topic });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("ACCESS_REFUSED - Login was refused", result.Error);
+        Assert.DoesNotContain("second line", result.Error);
+        Assert.Contains(topic, result.Error);
+        Assert.Single(await StoredMessagesAsync(provider, topic, "Failed"));
+        Assert.Single(Assert.IsType<CapPublishEvents>(result.SideEffects["events"]).Failed);
+    }
+
+    [Fact]
+    public async Task Failing_sender_exits_1_on_the_command_line()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(configure: services => services.AddSingleton<ITransport, FailingTransport>());
+        var adapter = new OperationCommandLineAdapter(RuntimeCatalog(), CapTestHost.CreateInvoker(provider), new JsonAgentOutputRenderer());
+
+        var result = await adapter.ExecuteAsync(["cap", "publish", "--name", "orders.created", "--confirm"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("ACCESS_REFUSED", result.Error);
+        Assert.Contains("\"Failed\"", result.Output);
+    }
+
+    [Fact]
+    public async Task Disabled_publisher_fails_publish_without_storing()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options =>
+        {
+            options.Enabled = false;
+            options.DisabledReason = "no broker";
+        });
+
+        var topic = $"orders.disabled-{Guid.NewGuid():N}";
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = topic });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("no broker", result.Error);
+        Assert.Empty(await StoredMessagesAsync(provider, topic));
+    }
+
+    [Fact]
+    public async Task Hanging_sender_times_out_with_stored_not_confirmed_sent()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(
+            runtime: options => options.FlushTimeout = TimeSpan.FromMilliseconds(200),
+            configure: services => services.AddSingleton<ITransport, HangingTransport>());
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(TimeSpan.FromMilliseconds(200)), "publish", new { name = "orders.created" });
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"took {stopwatch.Elapsed}");
+        Assert.False(result.Succeeded);
+        Assert.Contains("stored, not confirmed sent", result.Error);
+    }
+
+    [Fact]
+    public async Task Timed_out_send_whose_row_is_already_Failed_reports_Failed()
+    {
+        var transport = new SlowFailingTransport(TimeSpan.FromMilliseconds(400));
+        await using var provider = CapTestHost.BuildPublisherProvider(
+            runtime: options => options.FlushTimeout = TimeSpan.FromMilliseconds(100),
+            configure: services => services.AddSingleton<ITransport>(transport),
+            capOptions: options => options.FailedRetryCount = 3);
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(TimeSpan.FromMilliseconds(600)), "publish", new { name = "orders.created" });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("failed: NOT_ALLOWED - vhost not found", result.Error);
+    }
+
+    [Fact]
+    public async Task Delayed_publish_reports_Scheduled_with_DelayedUntil()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider();
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = "orders.created", delaySeconds = 120 });
+
+        Assert.True(result.Succeeded, result.Error);
+        var published = Assert.IsType<CapPublishResult>(result.Value);
+        Assert.Equal(CapPublishStatus.Scheduled, published.Status);
+        Assert.NotNull(published.DelayedUntil);
+        Assert.True(published.DelayedUntil > DateTimeOffset.UtcNow.AddSeconds(100));
+    }
+
+    [Fact]
+    public async Task Publish_without_the_runtime_on_an_unstarted_CAP_fails_as_not_confirmed_sent()
+    {
+        await using var provider = CapTestHost.BuildProvider();
+
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(), "publish", new { name = "orders.created" });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("stored, not confirmed sent", result.Error);
+        Assert.Contains("AddAgentSurfaceCapPublisher", result.Error);
+    }
+}
+
+internal sealed class SlowFailingTransport(TimeSpan delay) : ITransport
+{
+    public BrokerAddress BrokerAddress { get; } = new("slow", "localhost");
+
+    public async Task<OperateResult> SendAsync(TransportMessage message)
+    {
+        await Task.Delay(delay);
+        return OperateResult.Failed(new InvalidOperationException("NOT_ALLOWED - vhost not found\ndetails"));
     }
 }
 

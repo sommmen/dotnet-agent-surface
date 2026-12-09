@@ -112,6 +112,85 @@ public sealed class CapRabbitMqCompatibilityTests
         }
     }
 
+    [Fact]
+    public async Task Publisher_runtime_reports_Sent_over_RabbitMQ_without_starting_CAP()
+    {
+        var brokerUri = RequireBrokerUri();
+
+        var result = await PublishThroughRuntimeAsync(brokerUri);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(CapPublishStatus.Sent, Assert.IsType<CapPublishResult>(result.Value).Status);
+    }
+
+    [Fact]
+    public async Task Bad_credentials_report_Failed_ACCESS_REFUSED()
+    {
+        var brokerUri = new UriBuilder(RequireBrokerUri()) { Password = $"wrong-{Guid.NewGuid():N}" }.Uri;
+
+        var result = await PublishThroughRuntimeAsync(brokerUri);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("failed:", result.Error);
+        Assert.Contains("ACCESS_REFUSED", result.Error);
+    }
+
+    [Fact]
+    public async Task Missing_vhost_reports_Failed()
+    {
+        var brokerUri = new UriBuilder(RequireBrokerUri()) { Path = $"/no-such-vhost-{Guid.NewGuid():N}" }.Uri;
+
+        var result = await PublishThroughRuntimeAsync(brokerUri);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("failed:", result.Error);
+        Assert.Matches("NOT_ALLOWED|vhost", result.Error);
+    }
+
+    private static Uri RequireBrokerUri()
+    {
+        var uri = Environment.GetEnvironmentVariable(UriEnvironmentVariable);
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(uri),
+            $"Set {UriEnvironmentVariable} to an AMQP URI to run the opt-in CAP RabbitMQ suite.");
+        return new Uri(uri);
+    }
+
+    private static async Task<OperationInvocationResult> PublishThroughRuntimeAsync(Uri brokerUri)
+    {
+        var unique = Guid.NewGuid().ToString("N");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddCap(options =>
+        {
+            options.UseInMemoryStorage();
+            options.DefaultGroupName = $"dotnet-agent-surface-e2e-{unique}";
+            options.UseRabbitMQ(rabbit =>
+            {
+                rabbit.ExchangeName = Exchange;
+                rabbit.ConnectionFactoryOptions = factory => factory.Uri = brokerUri;
+            });
+        });
+        services.AddAgentSurfaceCapPublisher(o => o.FlushTimeout = TimeSpan.FromSeconds(5));
+
+        await using var provider = services.BuildServiceProvider();
+        var catalog = new OperationCatalogBuilder()
+            .AddCapPublishOperation(o => o.SendTimeout = TimeSpan.FromSeconds(30))
+            .Build();
+        var invokerOptions = new OperationInvokerOptions();
+        foreach (var filter in provider.GetServices<IOperationInvocationFilter>())
+        {
+            invokerOptions.Filters.Add(filter);
+        }
+
+        var invoker = new OperationInvoker(provider, policies: [new DangerousOperationConfirmationPolicy()], options: invokerOptions);
+        return await invoker.InvokeAsync(
+            catalog.Operations.Single(operation => operation.Name == "publish-cap-message"),
+            Inputs(new { name = $"dotnet-agent-surface.e2e.runtime.{unique}", payload = new { orderId = 1 } }),
+            TestContext.Current.CancellationToken,
+            OperationConfirmation.Confirmed);
+    }
+
     private static IReadOnlyDictionary<string, JsonElement> Inputs(object value) =>
         JsonSerializer.SerializeToElement(value).EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone());
 

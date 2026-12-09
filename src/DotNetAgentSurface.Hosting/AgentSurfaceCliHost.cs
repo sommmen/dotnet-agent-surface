@@ -81,23 +81,24 @@ public static class AgentSurfaceCliHost
             Console.CancelKeyPress += onCancel;
         }
 
+        int exitCode;
         Console.SetOut(Console.Error);
         try
         {
             var result = await ExecuteAsync(args ?? [], catalog, lazy, options, cancellation.Token).ConfigureAwait(false);
             Write(output, result.Output);
             Write(error, result.Error);
-            return result.ExitCode;
+            exitCode = result.ExitCode;
         }
         catch (OperationCanceledException)
         {
             Write(error, "Operation was cancelled.");
-            return 130;
+            exitCode = 130;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Write(error, exception.Message);
-            return 1;
+            exitCode = 1;
         }
         finally
         {
@@ -106,12 +107,25 @@ public static class AgentSurfaceCliHost
             {
                 Console.CancelKeyPress -= onCancel;
             }
+        }
 
-            if (options.DisposeServices)
+        if (options.DisposeServices)
+        {
+            try
             {
                 await lazy.DisposeCreatedAsync().ConfigureAwait(false);
             }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Write(error, $"Failed to dispose services: {exception.Message}");
+                if (exitCode == 0)
+                {
+                    exitCode = 1;
+                }
+            }
         }
+
+        return exitCode;
     }
 
     private static async Task<CommandLineExecutionResult> ExecuteAsync(

@@ -9,14 +9,46 @@ public sealed class AgentSurfaceCliHostTests
 {
     private static readonly OperationCatalog Catalog = OperationCatalog.Discover(typeof(Ops));
 
-    [Theory]
-    [InlineData("--help")]
-    [InlineData("skill", "generate", "--help")]
-    public async Task Help_and_skill_commands_never_invoke_the_factory(params string[] args)
+    [Fact]
+    public async Task Help_never_invokes_the_factory()
     {
-        var result = await RunAsync(args, () => throw new InvalidOperationException("factory invoked"));
+        var result = await RunAsync(["--help"], () => throw new InvalidOperationException("factory invoked"));
 
+        Assert.Equal(0, result.ExitCode);
+        Assert.NotEmpty(result.Output);
         Assert.DoesNotContain("factory invoked", result.Error);
+    }
+
+    [Theory]
+    [InlineData("generate")]
+    [InlineData("skill", "generate")]
+    public async Task Skill_generate_never_invokes_the_factory(params string[] args)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var result = await RunAsync([.. args, "--out-dir", directory], () => throw new InvalidOperationException("factory invoked"));
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.NotEmpty(result.Output);
+            Assert.DoesNotContain("factory invoked", result.Error);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+    [Fact]
+    public async Task A_failing_dispose_is_reported_without_crashing_and_keeps_a_successful_run_alive()
+    {
+        var result = await RunAsync(["ping"], () => new ThrowingProvider());
+
+        Assert.Contains("pong", result.Output);
+        Assert.Contains("dispose boom", result.Error);
+        Assert.Equal(1, result.ExitCode);
     }
 
     [Fact]
@@ -95,6 +127,13 @@ public sealed class AgentSurfaceCliHostTests
         public object? GetService(Type serviceType) => serviceType == typeof(Ops) ? new Ops() : null;
 
         public void Dispose() => Disposed = true;
+    }
+
+    private sealed class ThrowingProvider : IServiceProvider, IDisposable
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(Ops) ? new Ops() : null;
+
+        public void Dispose() => throw new InvalidOperationException("dispose boom");
     }
 
     private sealed class Ops

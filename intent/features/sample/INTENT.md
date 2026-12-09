@@ -33,7 +33,6 @@ The `net472` path is validated by a sample running on real .NET Framework, not o
 - **Refines:** ORG-EVAL
 - **Rationale:** A compatibility claim nobody exercises tends to be broken.
 - **Details:** [README.md](../../../README.md#requirements)
-- **Status:** proposed
 
 <!-- intent:obligations:begin -->
 ## Obligations

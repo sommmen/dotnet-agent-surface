@@ -33,7 +33,6 @@ Operation descriptions can be taken from XML documentation comments so they are 
 - **Refines:** DAS-ONECAT
 - **Rationale:** A description repeated in an attribute is a second source of truth that drifts.
 - **Details:** [docs/xml-descriptions.md](../../../docs/xml-descriptions.md)
-- **Status:** proposed
 
 <!-- intent:obligations:begin -->
 ## Obligations

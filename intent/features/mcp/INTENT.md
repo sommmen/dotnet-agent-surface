@@ -33,7 +33,6 @@ The MCP server runs as a separate executable or an easily composed host library 
 - **Refines:** DAS-PROTO
 - **Rationale:** GUI output and protocol traffic must not share a process's standard streams.
 - **Details:** [docs/development/mcp-adapter.md](../../../docs/development/mcp-adapter.md)
-- **Status:** proposed
 
 <!-- intent:obligations:begin -->
 ## Obligations

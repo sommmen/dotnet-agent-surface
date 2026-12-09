@@ -195,6 +195,47 @@ public sealed class AxiOutputContractTests
     }
 
     [Fact]
+    public async Task Plain_fields_ignore_empty_lists_without_a_list_response_shape()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["country", "--output", "json", "--fields", "id,code"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal(200, output["StatusCode"]!.GetValue<int>());
+        Assert.Equal("application/json; charset=utf-8", output["ContentType"]!.GetValue<string>());
+        Assert.Equal(["id", "code"], output["Body"]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Unknown_plain_field_beside_empty_lists_lists_the_main_object_fields()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["country", "--fields", "nope"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("Unknown output field(s): nope. Available fields: code, id, lengthUnit, massUnit, phoneCountryCodes, spokenLanguages, timeZones, vatPrefix, volumeUnit.", result.Error);
+    }
+
+    [Fact]
+    public async Task Plain_fields_prefer_a_deeper_list_of_objects_over_an_empty_list()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["tagged", "--output", "json", "--fields", "id"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        var output = JsonNode.Parse(result.Output)!.AsObject();
+        Assert.Equal("x", output["name"]!.GetValue<string>());
+        Assert.Equal(["id"], output["detail"]!["entries"]![0]!.AsObject().Select(static property => property.Key));
+    }
+
+    [Fact]
+    public async Task Plain_fields_tolerate_an_empty_list_named_like_a_result_list()
+    {
+        var result = await CreateAdapter().ExecuteAsync(["empty-results", "--output", "json", "--fields", "id,name"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(JsonNode.Parse(result.Output)!["results"]!.AsArray());
+    }
+
+    [Fact]
     public async Task Default_columns_prefer_identifying_fields_over_foreign_keys()
     {
         var result = await CreateAdapter().ExecuteAsync(["stores", "--output", "json"], TestContext.Current.CancellationToken);
@@ -447,6 +488,36 @@ public sealed class AxiOutputContractTests
 
         [AgentOperation("person", "Returns an object without lists")]
         public object Person() => new { name = "ann", age = 30 };
+
+        [AgentOperation("country", "Returns a country wrapped like a Management API response")]
+        public object Country() => new
+        {
+            StatusCode = 200,
+            ContentType = "application/json; charset=utf-8",
+            Body = new
+            {
+                id = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                code = "NL",
+                vatPrefix = "NL",
+                phoneCountryCodes = new[] { 0 },
+                spokenLanguages = Array.Empty<object>(),
+                timeZones = Array.Empty<object>(),
+                lengthUnit = 0,
+                massUnit = 0,
+                volumeUnit = 0,
+            },
+        };
+
+        [AgentOperation("tagged", "Returns an empty tags list and a deeper list of objects")]
+        public object Tagged() => new
+        {
+            name = "x",
+            tags = Array.Empty<object>(),
+            detail = new { entries = new[] { new { id = 1, label = "a" }, new { id = 2, label = "b" } } },
+        };
+
+        [AgentOperation("empty-results", "Returns an empty results list without paging siblings")]
+        public object EmptyResults() => new { results = Array.Empty<object>() };
 
         [AgentOperation("empty-page", "Returns a page with no items")]
         public object EmptyPage() => new { items = Array.Empty<object>(), totalCount = 0 };

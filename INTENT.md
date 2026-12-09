@@ -1,7 +1,7 @@
 # .NET Agent Surface intent
 
 - **Scope:** sommmen/dotnet-agent-surface
-- **Inherits:** [organization](https://github.com/sommmen/stallions/blob/main/intent/organization/INTENT.md)@3c9e9370
+- **Inherits:** [organization](https://github.com/sommmen/stallions/blob/main/intent/organization/INTENT.md)@bb77c33f
 - **Status:** active
 
 Strategic intent for this repository, loaded with the organization intent on every
@@ -95,7 +95,6 @@ The library does not provide its own remote procedure call transport; MCP and th
 - **Strength:** MUST NOT
 - **Rationale:** A bespoke transport would add a surface to secure and keep in sync with the catalog.
 - **Details:** [docs/development/core-catalog.md](docs/development/core-catalog.md#non-goals-for-the-initial-release)
-- **Status:** proposed
 
 ## DAS-NOLLM-01 — No LLM-generated skill content
 
@@ -121,5 +120,6 @@ scope at any depth, plus accepted exceptions declared here. Parent layers' oblig
 | DAS-SAFE | MUST | policy | Authentication, authorization, validation and confirmation live in the common invocation pipeline, so every surface enforces them identically and a missing or insufficient credential or confirmation denies the call. | this file |
 | DAS-PROTO | MUST | constraint | Protocol and machine-readable output (MCP stdout, structured CLI output) carries only that output; diagnostics and progress go to stderr. | this file |
 | DAS-NOAUTH-01 | MUST NOT | non-goal | The library does not replace an application's own authentication or authorization; it enforces and forwards the host's trust decisions instead of making its own. | this file |
+| DAS-NORPC-01 | MUST NOT | non-goal | The library does not provide its own remote procedure call transport; MCP and the CLI are the only ways in. | this file |
 | DAS-NOLLM-01 | MUST NOT | non-goal | Skill documentation is rendered only from what the developer wrote in the catalog; an LLM never authors it at build time. | this file |
 <!-- intent:obligations:end -->

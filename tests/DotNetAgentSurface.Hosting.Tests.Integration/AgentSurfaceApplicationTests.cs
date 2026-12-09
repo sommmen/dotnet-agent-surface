@@ -43,33 +43,78 @@ public sealed class AgentSurfaceApplicationTests
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var original = Console.Out;
-        Console.SetOut(stdout);
-        int exitCode;
-        try
+        var exitCode = await AgentSurfaceApplication.RunAsync(["cli", "noisy", "--output", "json"], app =>
         {
-            exitCode = await AgentSurfaceApplication.RunAsync(["cli", "noisy", "--output", "json"], app =>
+            app.Output = stdout;
+            app.Error = stderr;
+            app.HandleCancelKeyPress = false;
+            app.ConfigureServices(builder =>
             {
-                app.Output = stdout;
-                app.Error = stderr;
-                app.HandleCancelKeyPress = false;
-                app.ConfigureServices(builder =>
-                {
-                    builder.Services.AddSingleton<NoisyOperations>();
-                    builder.Logging.ClearProviders();
-                });
-                app.ConfigureCatalog(_ => OperationCatalog.Discover(typeof(NoisyOperations)));
-            }, TestContext.Current.CancellationToken);
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
+                builder.Services.AddSingleton<NoisyOperations>();
+                builder.Logging.ClearProviders();
+            });
+            app.ConfigureCatalog(_ => OperationCatalog.Discover(typeof(NoisyOperations)));
+        }, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, exitCode);
         using var json = System.Text.Json.JsonDocument.Parse(stdout.ToString());
         Assert.Contains(json.RootElement.EnumerateObject(), property => string.Equals(property.Name, "orderId", StringComparison.OrdinalIgnoreCase) && property.Value.GetInt32() == 7);
         Assert.Contains("noise from a library", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Concurrent_cli_commands_each_receive_only_their_own_Console_Out_writes_on_stderr()
+    {
+        for (var iteration = 0; iteration < 20; iteration++)
+        {
+            var first = RunNoisyAsync("first");
+            var second = RunNoisyAsync("second");
+            await Task.WhenAll(first, second);
+
+            AssertOnlyOwnNoise(await first, "first", "second");
+            AssertOnlyOwnNoise(await second, "second", "first");
+        }
+
+        static void AssertOnlyOwnNoise((int ExitCode, string Output, string Error) result, string own, string other)
+        {
+            Assert.Equal(0, result.ExitCode);
+            using var json = System.Text.Json.JsonDocument.Parse(result.Output);
+            Assert.Contains($"noise from {own}", result.Error);
+            Assert.DoesNotContain($"noise from {other}", result.Error);
+        }
+    }
+
+    [Fact]
+    public async Task Console_Out_writes_after_a_cli_command_finishes_no_longer_reach_its_stderr()
+    {
+        var result = await RunNoisyAsync("inside");
+
+        Console.Out.WriteLine("written outside the command");
+        await Task.Run(() => Console.Out.WriteLine("written outside from another task"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("noise from inside", result.Error);
+        Assert.DoesNotContain("outside", result.Error);
+        Assert.DoesNotContain("outside", result.Output);
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunNoisyAsync(string tag)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exitCode = await AgentSurfaceApplication.RunAsync(["cli", "noisy-tagged", "--tag", tag, "--output", "json"], app =>
+        {
+            app.Output = stdout;
+            app.Error = stderr;
+            app.HandleCancelKeyPress = false;
+            app.ConfigureServices(builder =>
+            {
+                builder.Services.AddSingleton<NoisyOperations>();
+                builder.Logging.ClearProviders();
+            });
+            app.ConfigureCatalog(_ => OperationCatalog.Discover(typeof(NoisyOperations)));
+        }, TestContext.Current.CancellationToken);
+        return (exitCode, stdout.ToString(), stderr.ToString());
     }
 
     [Fact]
@@ -392,6 +437,15 @@ public sealed class AgentSurfaceApplicationTests
         public async Task<NoisyResult> Noisy()
         {
             await Task.Run(() => Console.Out.WriteLine("noise from a library"));
+            return new NoisyResult(7);
+        }
+
+        [AgentOperation("noisy-tagged", "Writes tagged library noise to Console.Out after a delay and returns an object")]
+        public async Task<NoisyResult> NoisyTagged(string tag)
+        {
+            await Task.Delay(20);
+            await Task.Run(() => Console.Out.WriteLine($"noise from {tag}"));
+            await Task.Delay(20);
             return new NoisyResult(7);
         }
     }

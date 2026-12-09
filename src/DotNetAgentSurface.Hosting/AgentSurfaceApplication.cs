@@ -45,8 +45,11 @@ namespace DotNetAgentSurface.Hosting;
 /// </para>
 /// <para>
 /// Console logging is routed to standard error in both modes so it can never corrupt MCP stdio traffic or CLI output.
-/// While a CLI command runs, <see cref="Console.Out"/> is also redirected to standard error so third-party libraries
-/// that print diagnostics to the console cannot corrupt the result written to standard output.
+/// While a CLI command runs, writes to <see cref="Console.Out"/> are also routed to standard error so third-party
+/// libraries that print diagnostics to the console cannot corrupt the result written to standard output. The route is
+/// scoped to the command's async flow, including tasks started from it (such as a background send loop a library
+/// starts lazily on the first call), so concurrent commands in one process each keep their own; outside a command
+/// <see cref="Console.Out"/> writes go to the writer that was installed before the first CLI command ran.
 /// </para>
 /// </remarks>
 public sealed class AgentSurfaceApplication
@@ -407,8 +410,10 @@ public sealed class AgentSurfaceApplication
 
         // Libraries such as CAP's RabbitMQ transport write diagnostics straight to Console.Out; the result writer
         // already holds the real stdout, so anything else written there goes to stderr and stdout stays parseable.
-        var originalConsoleOut = Console.Out;
-        Console.SetOut(TextWriter.Synchronized(writers.Error));
+        // Console.Out is process-wide, so the route is per async flow rather than a swap that concurrent commands
+        // would save and restore over each other.
+        var consoleOut = ConsoleOutRouter.EnsureInstalled();
+        consoleOut.SetTarget(writers.Error);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         ConsoleCancelEventHandler? onCancel = null;
         if (HandleCancelKeyPress)
@@ -444,7 +449,7 @@ public sealed class AgentSurfaceApplication
                 Console.CancelKeyPress -= onCancel;
             }
 
-            Console.SetOut(originalConsoleOut);
+            consoleOut.SetTarget(null);
             writers.Dispose();
         }
     }

@@ -170,9 +170,7 @@ public static class CapConsumerOperationCatalogBuilderExtensions
                 var capOptions = services.GetService<IOptions<CapOptions>>()?.Value
                     ?? throw new OperationException(CapConsumerRunner.MissingCapMessage);
                 var matches = FindMatches(selector, topic, group);
-                if (matches.Length == 0
-                    && !string.IsNullOrEmpty(capOptions.TopicNamePrefix)
-                    && !topic.StartsWith(capOptions.TopicNamePrefix + ".", StringComparison.OrdinalIgnoreCase))
+                if (matches.Length == 0 && !string.IsNullOrEmpty(capOptions.TopicNamePrefix))
                 {
                     var prefixedMatches = FindMatches(selector, capOptions.TopicNamePrefix + "." + topic, group);
                     if (prefixedMatches.Length > 0)

@@ -434,7 +434,16 @@ public sealed class OperationCommandLineAdapter
             return CommandLineExecutionResult.Success(JsonSerializer.Serialize(invocation.Value));
         }
 
-        var projection = AgentOutputProjector.Project(invocation.Value, state.Fields, state.Full);
+        JsonNode? projection;
+        try
+        {
+            projection = AgentOutputProjector.Project(invocation.Value, state.Fields, state.Full);
+        }
+        catch (CommandLineUsageException exception) when (RendersSideEffects(invocation, state))
+        {
+            return new CommandLineExecutionResult(2, RenderSideEffects(invocation.SideEffects, state), exception.Message);
+        }
+
         if (invocation.SideEffects.Count > 0)
         {
             projection = MergeSideEffects(projection, invocation.SideEffects);

@@ -69,8 +69,8 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
         tracker.RecordEnqueued(message);
 
         // The default dispatcher sends inline and its transport call takes no token, so the publisher must not await
-        // it: a hung broker would otherwise hang the caller. The outcome arrives through the tracking sender.
-        _ = ObserveAsync(message);
+        // it: a hung broker would otherwise hang the caller. Task.Run also keeps a transport that blocks before returning its task off this thread.
+        _ = Task.Run(() => ObserveAsync(message));
     }
 
     public async Task EnqueueToScheduler(MediumMessage message, DateTime publishTime, object? transaction = null)
@@ -104,7 +104,7 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
         }
         finally
         {
-            Stop();
+            await WaitForStopAsync(Stop(), tracker.FlushTimeout).ConfigureAwait(false);
         }
     }
 
@@ -128,17 +128,57 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
         }
         finally
         {
-            Stop();
+            try
+            {
+                Stop().Wait(ToWaitMilliseconds(CapPublishOutcomeTracker.NormalizeTimeout(tracker.FlushTimeout)));
+            }
+            catch (AggregateException)
+            {
+            }
         }
     }
 
-    private void Stop()
+    private static int ToWaitMilliseconds(TimeSpan timeout) =>
+        timeout == Timeout.InfiniteTimeSpan ? Timeout.Infinite : (int)Math.Min((timeout + TimeSpan.FromSeconds(1)).TotalMilliseconds, int.MaxValue);
+
+    // Cancel() runs CAP's cancellation callbacks inline and one of them blocks on the database, so it runs off-thread
+    // and the dependencies it uses are released only once it has finished.
+    private Task Stop()
     {
-        _stopping.Cancel();
-        inner.Dispose();
+        var cancel = Task.Run(_stopping.Cancel);
+        _ = cancel.ContinueWith(
+            static (_, state) => ((PublisherOnlyDispatcher)state!).Cleanup(),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return cancel;
+    }
+
+    private void Cleanup()
+    {
+        try
+        {
+            inner.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+
         _linked?.Dispose();
         _stopping.Dispose();
         _startLock.Dispose();
+    }
+
+    private static async Task WaitForStopAsync(Task stop, TimeSpan timeout)
+    {
+        try
+        {
+            await stop.WaitAsync(CapPublishOutcomeTracker.NormalizeTimeout(timeout)).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private async ValueTask EnsureStartedAsync()

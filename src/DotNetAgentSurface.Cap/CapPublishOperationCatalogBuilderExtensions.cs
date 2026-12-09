@@ -132,10 +132,25 @@ public static class CapPublishOperationCatalogBuilderExtensions
         {
             if (services?.GetService<IBootstrapper>() is { IsStarted: false })
             {
-                if (await IsStoredAsync(services, messageId).ConfigureAwait(false))
+                if (string.IsNullOrEmpty(messageId))
+                {
+                    return new CapPublishResult(
+                        name,
+                        topic,
+                        messageId,
+                        unconfirmedStatus,
+                        "CAP is not started in this process and the publisher reported no message id; nothing here will send it. " +
+                        "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.",
+                        delayedUntil);
+                }
+
+                var (verified, stored) = await ReadStoredAsync(services, messageId).ConfigureAwait(false);
+                if (stored is not null || !verified)
                 {
                     throw new OperationException(
-                        $"CAP message {messageId} to '{topic}' was stored, not confirmed sent: CAP is not started in this process. " +
+                        $"CAP message {messageId} to '{topic}' " +
+                        (stored is not null ? "was stored, not confirmed sent: " : "may be stored but could not be verified, and was not confirmed sent: ") +
+                        "CAP is not started in this process. " +
                         "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.");
                 }
 
@@ -144,7 +159,7 @@ public static class CapPublishOperationCatalogBuilderExtensions
                     topic,
                     messageId,
                     unconfirmedStatus,
-                    "CAP is not started in this process and the stored message could not be verified; nothing here will send it. " +
+                    "CAP is not started in this process and no stored message was found; nothing here will send it. " +
                     "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.",
                     delayedUntil);
             }
@@ -183,30 +198,28 @@ public static class CapPublishOperationCatalogBuilderExtensions
     private static OperationException Failed(string messageId, string topic, string? error) =>
         new($"CAP message {messageId} to '{topic}' failed: {error ?? "the send failed"}");
 
-    private static async Task<bool> IsStoredAsync(IServiceProvider services, string? messageId) =>
-        await ReadStoredAsync(services, messageId).ConfigureAwait(false) is not null;
-
-    private static async Task<MediumMessage?> ReadStoredAsync(IServiceProvider? services, string? messageId)
+    private static async Task<(bool Verified, MediumMessage? Message)> ReadStoredAsync(IServiceProvider? services, string? messageId)
     {
         if (services?.GetService<IDataStorage>() is not { } storage || !long.TryParse(messageId, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
         {
-            return null;
+            return (true, null);
         }
 
         try
         {
-            return await storage.GetMonitoringApi().GetPublishedMessageAsync(id).ConfigureAwait(false);
+            var message = await storage.GetMonitoringApi().GetPublishedMessageAsync(id).ConfigureAwait(false);
+            return (message is not null, message);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return null;
+            return (false, null);
         }
     }
 
     // CAP retries a failed send inline before reporting it, so the row can already say Failed while SendTimeout elapses.
     private static async Task<string?> ReadStoredFailureAsync(IServiceProvider? services, string messageId)
     {
-        var stored = await ReadStoredAsync(services, messageId).ConfigureAwait(false);
+        var (_, stored) = await ReadStoredAsync(services, messageId).ConfigureAwait(false);
         if (stored?.Origin is not { } origin || !origin.HasException())
         {
             return null;

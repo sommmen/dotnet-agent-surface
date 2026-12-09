@@ -126,14 +126,23 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
             return null;
         }
 
+        var release = true;
         try
         {
             await WaitForInFlightAsync(entries, timeout, cancellationToken).ConfigureAwait(false);
             return Group(entries);
         }
+        catch (OperationCanceledException)
+        {
+            release = false;
+            throw;
+        }
         finally
         {
-            Release(scope, entries);
+            if (release)
+            {
+                Release(scope, entries);
+            }
         }
     }
 
@@ -242,10 +251,9 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
                 Trim();
             }
 
-            if (scope is not null && entry.OwnerScope is null)
+            if (scope is not null && entry.OwnerScope is null && scope.TryAdd(entry))
             {
                 entry.OwnerScope = scope;
-                scope.Add(entry);
             }
         }
 
@@ -289,6 +297,11 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         scope.Complete();
         foreach (var entry in entries)
         {
+            lock (entry)
+            {
+                entry.OwnerScope = null;
+            }
+
             if (entry.IsEvictionDeferred)
             {
                 Evict(entry.MessageId, entry);
@@ -363,11 +376,17 @@ internal sealed class CapPublishScope(CapPublishScope? parent)
         }
     }
 
-    public void Add(CapPublishOutcomeTracker.Entry entry)
+    public bool TryAdd(CapPublishOutcomeTracker.Entry entry)
     {
         lock (_entries)
         {
+            if (_completed)
+            {
+                return false;
+            }
+
             _entries.Add(entry);
+            return true;
         }
     }
 
@@ -390,6 +409,7 @@ internal sealed class CapPublishScope(CapPublishScope? parent)
         lock (_entries)
         {
             _completed = true;
+            _entries.Clear();
         }
     }
 }

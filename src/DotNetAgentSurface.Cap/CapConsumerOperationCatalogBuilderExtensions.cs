@@ -144,7 +144,7 @@ public static class CapConsumerOperationCatalogBuilderExtensions
 
         builder.Add(
             options.ListOperationName,
-            "Lists the CAP consumers (topic, group, handler and payload type) known to the application's CAP configuration.",
+            "Lists the CAP consumers (topic including CapOptions.TopicNamePrefix, group, handler and payload type) known to the application's CAP configuration.",
             (IServiceProvider services) => (IReadOnlyList<CapConsumerInfo>)GetSelector(services)
                 .SelectCandidates()
                 .Select(candidate => new CapConsumerInfo(
@@ -162,17 +162,26 @@ public static class CapConsumerOperationCatalogBuilderExtensions
 
         builder.Add(
             options.RunOperationName,
-            "Runs the CAP consumer that matches the given topic (wildcard subscriptions included) directly with the given payload, " +
+            "Runs the CAP consumer that matches the given topic (wildcard subscriptions included; the CapOptions.TopicNamePrefix may be left out) directly with the given payload, " +
             "bypassing the broker and storage. The handler's side effects happen; callbacks are not published.",
             async (string topic, JsonElement? payload = null, Dictionary<string, string>? headers = null, string? group = null, IServiceProvider services = null!, CancellationToken cancellationToken = default) =>
             {
                 var selector = GetSelector(services);
-                var matches = selector.SelectCandidates()
-                    .Where(candidate => group is null || string.Equals(candidate.Attribute.Group, group, StringComparison.OrdinalIgnoreCase))
-                    .GroupBy(candidate => candidate.Attribute.Group, StringComparer.OrdinalIgnoreCase)
-                    .Select(groupCandidates => (Group: groupCandidates.Key, Match: selector.SelectBestCandidate(topic, groupCandidates.ToList())))
-                    .Where(entry => entry.Match is not null)
-                    .ToArray();
+                var capOptions = services.GetService<IOptions<CapOptions>>()?.Value
+                    ?? throw new OperationException(CapConsumerRunner.MissingCapMessage);
+                var matches = FindMatches(selector, topic, group);
+                if (matches.Length == 0
+                    && !string.IsNullOrEmpty(capOptions.TopicNamePrefix)
+                    && !topic.StartsWith(capOptions.TopicNamePrefix + ".", StringComparison.OrdinalIgnoreCase))
+                {
+                    var prefixedMatches = FindMatches(selector, capOptions.TopicNamePrefix + "." + topic, group);
+                    if (prefixedMatches.Length > 0)
+                    {
+                        topic = capOptions.TopicNamePrefix + "." + topic;
+                        matches = prefixedMatches;
+                    }
+                }
+
                 if (matches.Length > 1)
                 {
                     throw new OperationUsageException(
@@ -182,8 +191,6 @@ public static class CapConsumerOperationCatalogBuilderExtensions
                 var descriptor = matches.Length == 1
                     ? matches[0].Match!
                     : throw new OperationUsageException($"No CAP consumer matches topic '{topic}'" + (group is null ? "." : $" in group '{group}'."));
-                var capOptions = services.GetService<IOptions<CapOptions>>()?.Value
-                    ?? throw new OperationException(CapConsumerRunner.MissingCapMessage);
                 var value = payload is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } element
                     ? CapConsumerRunner.ToMessageValue(services, capOptions, element, typeof(JsonElement))
                     : null;
@@ -197,6 +204,14 @@ public static class CapConsumerOperationCatalogBuilderExtensions
 
         return builder;
     }
+
+    private static (string Group, ConsumerExecutorDescriptor? Match)[] FindMatches(IConsumerServiceSelector selector, string topic, string? group) =>
+        selector.SelectCandidates()
+            .Where(candidate => group is null || string.Equals(candidate.Attribute.Group, group, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(candidate => candidate.Attribute.Group, StringComparer.OrdinalIgnoreCase)
+            .Select(groupCandidates => (Group: groupCandidates.Key, Match: selector.SelectBestCandidate(topic, groupCandidates.ToList())))
+            .Where(entry => entry.Match is not null)
+            .ToArray();
 
     private static IConsumerServiceSelector GetSelector(IServiceProvider services) =>
         services.GetService<IConsumerServiceSelector>()

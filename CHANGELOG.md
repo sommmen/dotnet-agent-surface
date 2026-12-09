@@ -37,6 +37,7 @@ versioning and removals go through a deprecation cycle.
 
 ### Changed
 
+- `run-cap-consumer` accepts a topic without `CapOptions.TopicNamePrefix`: with prefix `dev`, `orders.created` now runs the same consumer as `dev.orders.created` (the run result reports the prefixed topic). An unknown topic is still a usage error.
 - Default list columns in CLI output now rank identifying fields first: exact `id`, `key`, `code`, `name`, `title`, `number`, `status`, `state`, `type`, `email`, then names ending in `Name`/`Number`/`Code`/`Status`/`Title`, then other scalars, then foreign keys (`*Id`) and `*Url`/`*Uri`, taken from the union of the items' properties. A list or wrapped result that lost columns gets a `columns` note (`Showing 4 of 12 columns per item; use --full or --fields to choose.`).
 - The CLI's confirmation refusal now names the flags the operation needs: `Pass --confirm.` for a `Confirm` operation, `It is dangerous: pass --confirm --yes.` for a `Dangerous` one, and `--yes is also required: pass --confirm --yes.` after `--confirm` alone. The first sentence is unchanged, and MCP keeps the plain message. `OperationInvocationResult.IsConfirmationRequired` is set when a confirmation-enforcing policy denies.
 

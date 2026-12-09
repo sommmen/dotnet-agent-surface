@@ -41,8 +41,8 @@ resolved from the invocation's service provider when an operation runs, so skill
 | --- | --- | --- | --- |
 | `publish-cap-message` | `Confirm` | `AddCapPublishOperation` | Publishes `payload` (any JSON) to topic `name`, with optional `headers`, `callbackName` and `delaySeconds`. Returns the topic, the CAP message id and, for a delayed message, when it is due. |
 | `run-cap-consumer-<topic>` | `Confirm` | `AddCapConsumerOperations` | One typed operation per `[CapSubscribe]` topic. Inputs: `payload` (required when the handler takes a payload; the handler's payload type, wrapped in a `payload` property) and optional `headers`. |
-| `list-cap-consumers` | `Safe` | `AddCapConsumerRunnerOperations` | Lists every consumer CAP knows about: topic, group, class, method and payload type. |
-| `run-cap-consumer` | `Confirm` | `AddCapConsumerRunnerOperations` | Runs the consumer matching `topic` (wildcards `*` and `#` included), with optional `payload`, `headers` and `group`. Without `group`, a topic consumed in more than one group is a usage error that lists the groups. |
+| `list-cap-consumers` | `Safe` | `AddCapConsumerRunnerOperations` | Lists every consumer CAP knows about: topic (including `CapOptions.TopicNamePrefix`), group, class, method and payload type. |
+| `run-cap-consumer` | `Confirm` | `AddCapConsumerRunnerOperations` | Runs the consumer matching `topic` (wildcards `*` and `#` included), with optional `payload`, `headers` and `group`. Without `group`, a topic consumed in more than one group is a usage error that lists the groups. When `CapOptions.TopicNamePrefix` is set, `topic` may be given with or without it (`orders.created` and `dev.orders.created` run the same consumer). |
 
 Confirmation is enforced like every other operation: add `DangerousOperationConfirmationPolicy` to the invoker and pass
 `--confirm` on the CLI. Both the publisher and the handlers have side effects, so neither defaults to `Safe`.

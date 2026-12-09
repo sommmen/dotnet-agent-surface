@@ -1,7 +1,7 @@
 # .NET Agent Surface intent
 
 - **Scope:** sommmen/dotnet-agent-surface
-- **Inherits:** [organization](https://github.com/sommmen/stallions/blob/main/intent/organization/INTENT.md)@3c9e9370
+- **Inherits:** [organization](https://github.com/sommmen/stallions/blob/main/intent/organization/INTENT.md)@a2d06de3
 - **Status:** active
 
 Strategic intent for this repository, loaded with the organization intent on every

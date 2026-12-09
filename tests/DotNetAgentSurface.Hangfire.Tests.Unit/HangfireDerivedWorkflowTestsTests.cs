@@ -153,6 +153,39 @@ public sealed class HangfireDerivedWorkflowTestsTests
     }
 
     [Fact]
+    public async Task Binds_the_whole_options_object_from_one_json_flag_and_explicit_flags_win()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+        var storeId = Guid.NewGuid();
+        var json = $"{{\"storeId\":\"{storeId}\",\"dryRun\":false}}";
+
+        var whole = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--workflow-options", json, "--confirm");
+        var overridden = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--workflow-options=" + json, "--dry-run", "true", "--confirm");
+        var help = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--help");
+
+        Assert.True(whole.ExitCode == 0, whole.Error);
+        Assert.Contains($"store {storeId} dryRun False", whole.Output);
+        Assert.Contains($"store {storeId} dryRun True", overridden.Output);
+        Assert.Contains("--workflow-options <json>", help.Output);
+    }
+
+    [Fact]
+    public async Task Rejects_an_options_flag_that_is_not_a_json_object_or_has_unknown_properties()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var notObject = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--workflow-options", "[1]", "--confirm");
+        var unknown = await RunAsync(catalog, services, "jobs", "index-store-products-job", "--workflow-options", "{\"nope\":1}", "--confirm");
+
+        Assert.Equal(2, notObject.ExitCode);
+        Assert.Contains("Expected a JSON object", notObject.Error);
+        Assert.Equal(2, unknown.ExitCode);
+        Assert.Contains("Unknown property 'nope'", unknown.Error);
+    }
+
+    [Fact]
     public async Task Binds_settable_class_options_with_defaults()
     {
         await using var services = BuildServices();

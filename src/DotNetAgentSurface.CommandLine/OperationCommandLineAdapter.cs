@@ -647,12 +647,9 @@ public sealed class OperationCommandLineAdapter
     private Dictionary<string, JsonElement> ParseInputs(OperationDescriptor operation, string[] arguments, GlobalState state)
     {
         var parameters = operation.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
-        var byKey = new Dictionary<string, OperationParameterDescriptor>(StringComparer.Ordinal);
-        foreach (var parameter in parameters)
-        {
-            byKey[OperationNaming.ToMatchKey(parameter.Name)] = parameter;
-        }
-
+        var byKey = IndexByMatchKey(parameters);
+        var groups = ExpansionGroups(parameters, byKey);
+        var groupJson = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var inputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         var collections = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         var stdinConsumed = false;
@@ -743,6 +740,18 @@ public sealed class OperationCommandLineAdapter
                 continue;
             }
 
+            if (isLong && groups.TryGetValue(key, out var group))
+            {
+                if (groupJson.ContainsKey(group.Name))
+                {
+                    throw new CommandLineUsageException($"Input '{group.Name}' was specified more than once.");
+                }
+
+                var text = ResolveValue(RequireValue("--" + name, inlineValue, arguments, ref index), ref stdinConsumed);
+                groupJson[group.Name] = ParseGroupJson(group, text);
+                continue;
+            }
+
             if (isLong && inlineValue is null && name.StartsWith("no-", StringComparison.OrdinalIgnoreCase)
                 && byKey.TryGetValue(OperationNaming.ToMatchKey(name.Substring(3)), out var negated)
                 && CommandLineValueConverter.IsBoolean(negated.ParameterType))
@@ -759,8 +768,24 @@ public sealed class OperationCommandLineAdapter
             }
 
             var validFlags = parameters.Select(static parameter => "--" + OperationNaming.ToKebabCase(parameter.Name))
+                .Concat(groups.Values.Select(static group => "--" + OperationNaming.ToKebabCase(group.Name)))
                 .Concat(GlobalFlagNames());
             throw new CommandLineUsageException($"Unknown flag '{FlagOnly(token)}' for operation '{operation.Name}'. Valid flags: {string.Join(", ", validFlags)}.");
+        }
+
+        foreach (var entry in groupJson)
+        {
+            var group = groups.Values.First(candidate => candidate.Name == entry.Key);
+            foreach (var property in entry.Value.EnumerateObject())
+            {
+                var member = group.Members.FirstOrDefault(candidate => OperationNaming.ToMatchKey(candidate.Name) == OperationNaming.ToMatchKey(property.Name))
+                    ?? throw new CommandLineUsageException(
+                        $"Unknown property '{property.Name}' in --{OperationNaming.ToKebabCase(group.Name)}. Valid properties: {string.Join(", ", group.Members.Select(static candidate => candidate.Name))}.");
+                if (!inputs.ContainsKey(member.Name) && !collections.ContainsKey(member.Name))
+                {
+                    inputs[member.Name] = property.Value.Clone();
+                }
+            }
         }
 
         foreach (var entry in collections)
@@ -771,6 +796,64 @@ public sealed class OperationCommandLineAdapter
         }
 
         return inputs;
+    }
+
+    private sealed record ExpansionGroup(string Name, IReadOnlyList<OperationParameterDescriptor> Members);
+
+    // An expanded parameter object also accepts one JSON object under its own name, unless a real parameter already uses it.
+    private static Dictionary<string, OperationParameterDescriptor> IndexByMatchKey(OperationParameterDescriptor[] parameters)
+    {
+        var byKey = new Dictionary<string, OperationParameterDescriptor>(StringComparer.Ordinal);
+        foreach (var parameter in parameters)
+        {
+            byKey[OperationNaming.ToMatchKey(parameter.Name)] = parameter;
+        }
+
+        return byKey;
+    }
+
+    private Dictionary<string, ExpansionGroup> ExpansionGroups(
+        OperationParameterDescriptor[] parameters,
+        Dictionary<string, OperationParameterDescriptor> byKey)
+    {
+        var groups = new Dictionary<string, ExpansionGroup>(StringComparer.Ordinal);
+        foreach (var group in parameters.Where(static parameter => parameter.ExpandedFrom is not null)
+                     .GroupBy(static parameter => parameter.ExpandedFrom!, StringComparer.Ordinal))
+        {
+            var key = OperationNaming.ToMatchKey(group.Key);
+            if (!byKey.ContainsKey(key) && !IsReservedFlagKey(key, byKey))
+            {
+                groups[key] = new ExpansionGroup(group.Key, group.ToArray());
+            }
+        }
+
+        return groups;
+    }
+
+    private bool IsReservedFlagKey(string key, Dictionary<string, OperationParameterDescriptor> byKey) =>
+        OutputKeys.Contains(key)
+        || key is "fields" or "help"
+        || IsBooleanBuiltin(key)
+        || _hostOptions.ContainsKey(key)
+        || (key.StartsWith("no", StringComparison.Ordinal)
+            && byKey.TryGetValue(key.Substring(2), out var negated)
+            && CommandLineValueConverter.IsBoolean(negated.ParameterType));
+
+    private static JsonElement ParseGroupJson(ExpansionGroup group, string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return document.RootElement.Clone();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw new CommandLineUsageException($"Invalid --{OperationNaming.ToKebabCase(group.Name)} value. Expected a JSON object.");
     }
 
     private static string DuplicateInputMessage(OperationParameterDescriptor parameter) =>
@@ -1049,6 +1132,8 @@ public sealed class OperationCommandLineAdapter
             lines.Add(string.Empty);
             lines.Add("Operation flags:");
             lines.AddRange(parameters.Select(RenderParameterHelp));
+            lines.AddRange(ExpansionGroups(parameters, IndexByMatchKey(parameters)).Values.Select(group =>
+                $"  --{OperationNaming.ToKebabCase(group.Name)} <json> (optional) - all of the above {group.Name} members as one JSON object; explicit flags win"));
         }
 
         if (operation.Examples.Count > 0)

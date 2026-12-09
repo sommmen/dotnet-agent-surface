@@ -140,16 +140,10 @@ var catalog = new OperationCatalogBuilder()
         options => options.Category = "jobs")
     .Build();
 
-var result = SkillGeneratorCommand.CanHandle(args)
-    ? await SkillGeneratorCommand.ExecuteAsync(args, catalog)
-    : await new OperationCommandLineAdapter(
-            catalog,
-            new OperationInvoker(new ServiceCollection().BuildServiceProvider(), policies: [new DangerousOperationConfirmationPolicy()]),
-            new ToonAgentOutputRenderer())
-        .ExecuteAsync(args);
+return await AgentSurfaceCliHost.RunAsync(args, catalog, () => services.Value, options => options.DisposeServices = false);
 ```
 
-Pass `ToonAgentOutputRenderer` to get TOON output by default and the `--output`, `--fields` and `--full` options. An adapter built without a renderer keeps its older behaviour and prints raw JSON.
+`AgentSurfaceCliHost.RunAsync` (package `DotNetAgentSurface.Hosting`) gives TOON output by default with the `--output`, `--fields` and `--full` options, keeps host console output off standard output, and dispatches `generate`, `check` and `skill`. Hand-building an `OperationCommandLineAdapter` without a renderer prints raw JSON instead.
 
 - **Execution method.** The operation calls the one public `Execute`/`ExecuteAsync` method shaped `(CancellationToken)` or `(TOptions, CancellationToken)`. It ignores non-public overloads, such as a `protected abstract ExecuteAsync(JobContext, CancellationToken)` that subclasses implement. Operation names are kebab-cased type names (`IndexProductsJob` becomes `index-products-job`). Abstract and open generic types are skipped.
 - **Options become flags.** Each constructor parameter, public settable property and public writable field of `TOptions` becomes its own input. `record StoreOptions(Guid StoreId, bool DryRun = true)` gives `--store-id <guid>` and `--dry-run`, and the MCP input schema is flat in the same way. A missing required member is a usage error (exit 2). A member is required when:

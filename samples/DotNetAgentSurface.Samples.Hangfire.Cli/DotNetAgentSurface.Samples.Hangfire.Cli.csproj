@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Core\DotNetAgentSurface.Core.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.CommandLine\DotNetAgentSurface.CommandLine.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.Hosting\DotNetAgentSurface.Hosting.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hangfire\DotNetAgentSurface.Hangfire.csproj" />
   </ItemGroup>
 

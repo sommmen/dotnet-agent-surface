@@ -75,7 +75,7 @@ public sealed class ParameterExpansionTests
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("--store-id", result.Output);
         Assert.Contains("--dry-run", result.Output);
-        Assert.DoesNotContain("--options", result.Output);
+        Assert.Contains("--options <json>", result.Output);
     }
 
     [Fact]

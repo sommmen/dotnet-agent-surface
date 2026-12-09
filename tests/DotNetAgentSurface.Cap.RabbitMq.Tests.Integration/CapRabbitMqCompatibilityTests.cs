@@ -26,7 +26,7 @@ public sealed class CapRabbitMqCompatibilityTests
         Assert.SkipWhen(
             string.IsNullOrWhiteSpace(uri),
             $"Set {UriEnvironmentVariable} to an AMQP URI to run the opt-in CAP RabbitMQ suite.");
-        var brokerUri = new Uri(uri!);
+        var brokerUri = new Uri(uri);
 
         var unique = Guid.NewGuid().ToString("N");
         var topic = $"dotnet-agent-surface.e2e.{unique}";

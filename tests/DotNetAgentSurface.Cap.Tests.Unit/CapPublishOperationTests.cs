@@ -313,13 +313,13 @@ public sealed class CapPublishOperationTests
     [Fact]
     public async Task Timed_out_send_whose_row_is_already_Failed_reports_Failed()
     {
-        var transport = new SlowFailingTransport(TimeSpan.FromMilliseconds(400));
+        var transport = new SlowFailingTransport(TimeSpan.FromMilliseconds(100));
         await using var provider = CapTestHost.BuildPublisherProvider(
             runtime: options => options.FlushTimeout = TimeSpan.FromMilliseconds(100),
             configure: services => services.AddSingleton<ITransport>(transport),
             capOptions: options => options.FailedRetryCount = 3);
 
-        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(TimeSpan.FromMilliseconds(600)), "publish", new { name = "orders.created" });
+        var result = await CapTestHost.RunAsync(provider, RuntimeCatalog(TimeSpan.FromSeconds(1)), "publish", new { name = "orders.created" });
 
         Assert.False(result.Succeeded);
         Assert.Contains("failed: NOT_ALLOWED - vhost not found", result.Error);

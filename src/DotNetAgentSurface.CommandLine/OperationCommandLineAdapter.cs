@@ -461,9 +461,22 @@ public sealed class OperationCommandLineAdapter
 
     private static JsonNode MergeSideEffects(JsonNode? projection, IReadOnlyDictionary<string, object?> sideEffects)
     {
-        var target = projection is JsonObject root && !sideEffects.Keys.Any(root.ContainsKey)
-            ? root
-            : new JsonObject { ["result"] = projection };
+        JsonObject target;
+        if (projection is JsonObject root && !sideEffects.Keys.Any(root.ContainsKey))
+        {
+            target = root;
+        }
+        else
+        {
+            var wrapperKey = "result";
+            while (sideEffects.ContainsKey(wrapperKey))
+            {
+                wrapperKey = "_" + wrapperKey;
+            }
+
+            target = new JsonObject { [wrapperKey] = projection };
+        }
+
         var block = ProjectSideEffects(sideEffects);
         foreach (var key in block.Select(static property => property.Key).ToArray())
         {

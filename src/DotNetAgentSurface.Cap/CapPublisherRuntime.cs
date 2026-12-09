@@ -97,7 +97,11 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
 
         try
         {
-            tracker.FlushAsync(tracker.FlushTimeout).Wait(tracker.FlushTimeout + TimeSpan.FromSeconds(1));
+            var flushTimeout = CapPublishOutcomeTracker.NormalizeTimeout(tracker.FlushTimeout);
+            var waitMilliseconds = flushTimeout == Timeout.InfiniteTimeSpan
+                ? Timeout.Infinite
+                : (int)Math.Min((flushTimeout + TimeSpan.FromSeconds(1)).TotalMilliseconds, int.MaxValue);
+            tracker.FlushAsync(flushTimeout).Wait(waitMilliseconds);
         }
         catch (AggregateException)
         {

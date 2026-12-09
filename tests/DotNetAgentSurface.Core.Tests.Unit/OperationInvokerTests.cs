@@ -30,6 +30,26 @@ public sealed class OperationInvokerTests
     }
 
     [Fact]
+    public async Task SideEffects_are_empty_by_default_and_a_filter_can_attach_them_to_success_and_failure()
+    {
+        var operation = OperationCatalog.Discover(typeof(MathOperations)).Operations.Single();
+        var plain = new OperationInvoker(new SingleServiceProvider(new MathOperations()));
+        var options = new OperationInvokerOptions();
+        options.Filters.Add(new SideEffectFilter());
+        var filtered = new OperationInvoker(new SingleServiceProvider(new MathOperations()), options: options);
+        var inputs = new Dictionary<string, JsonElement> { ["left"] = JsonDocument.Parse("3").RootElement.Clone() };
+
+        var untouched = await plain.InvokeAsync(operation, inputs, TestContext.Current.CancellationToken);
+        var succeeded = await filtered.InvokeAsync(operation, inputs, TestContext.Current.CancellationToken);
+        var failed = await filtered.InvokeAsync(operation, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Empty(untouched.SideEffects);
+        Assert.Equal("sent", succeeded.SideEffects["events"]);
+        Assert.False(failed.Succeeded);
+        Assert.Equal("sent", failed.SideEffects["events"]);
+    }
+
+    [Fact]
     public async Task InvokeAsync_awaits_task_result()
     {
         var operation = OperationCatalog.Discover(typeof(AsyncOperations)).Operations.Single();
@@ -93,6 +113,12 @@ public sealed class OperationInvokerTests
             await Task.Yield();
             return value.ToUpperInvariant();
         }
+    }
+
+    private sealed class SideEffectFilter : OperationInvocationFilter
+    {
+        public override ValueTask<OperationInvocationResult> OnInvokedAsync(OperationInvocationFilterContext context, OperationInvocationResult result) =>
+            new(result with { SideEffects = new Dictionary<string, object?> { ["events"] = "sent" } });
     }
 
     private sealed class SingleServiceProvider(object service) : IServiceProvider

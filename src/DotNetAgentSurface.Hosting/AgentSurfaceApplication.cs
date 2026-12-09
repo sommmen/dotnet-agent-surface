@@ -45,6 +45,11 @@ namespace DotNetAgentSurface.Hosting;
 /// </para>
 /// <para>
 /// Console logging is routed to standard error in both modes so it can never corrupt MCP stdio traffic or CLI output.
+/// While a CLI command runs, writes to <see cref="Console.Out"/> are also routed to standard error so third-party
+/// libraries that print diagnostics to the console cannot corrupt the result written to standard output. The route is
+/// scoped to the command's async flow, including tasks started from it (such as a background send loop a library
+/// starts lazily on the first call), so concurrent commands in one process each keep their own; outside a command
+/// <see cref="Console.Out"/> writes go to the writer that was installed before the first CLI command ran.
 /// </para>
 /// </remarks>
 public sealed class AgentSurfaceApplication
@@ -402,6 +407,13 @@ public sealed class AgentSurfaceApplication
     private async Task<int> RunCliAsync(string[] args, CancellationToken cancellationToken)
     {
         var writers = CliWriters.Create(this);
+
+        // Libraries such as CAP's RabbitMQ transport write diagnostics straight to Console.Out; the result writer
+        // already holds the real stdout, so anything else written there goes to stderr and stdout stays parseable.
+        // Console.Out is process-wide, so the route is per async flow rather than a swap that concurrent commands
+        // would save and restore over each other.
+        var consoleOut = ConsoleOutRouter.EnsureInstalled();
+        consoleOut.SetTarget(writers.Error);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         ConsoleCancelEventHandler? onCancel = null;
         if (HandleCancelKeyPress)
@@ -414,20 +426,35 @@ public sealed class AgentSurfaceApplication
             Console.CancelKeyPress += onCancel;
         }
 
+        // When Console.Out is already this router (an earlier command in the process), the default result writer is
+        // the router itself, so the result is written with the route lifted to reach the real stdout.
+        void WriteResult(CommandLineExecutionResult result)
+        {
+            consoleOut.SetTarget(null);
+            try
+            {
+                writers.Write(result, TerminateOutputWithNewline);
+            }
+            finally
+            {
+                consoleOut.SetTarget(writers.Error);
+            }
+        }
+
         try
         {
             var result = await ExecuteCliAsync(args, cancellation.Token).ConfigureAwait(false);
-            writers.Write(result, TerminateOutputWithNewline);
+            WriteResult(result);
             return result.ExitCode;
         }
         catch (OperationCanceledException)
         {
-            writers.Write(CommandLineExecutionResult.Failure("Operation was cancelled.", 130), TerminateOutputWithNewline);
+            WriteResult(CommandLineExecutionResult.Failure("Operation was cancelled.", 130));
             return 130;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            writers.Write(CommandLineExecutionResult.Failure(exception.Message), TerminateOutputWithNewline);
+            WriteResult(CommandLineExecutionResult.Failure(exception.Message));
             return 1;
         }
         finally
@@ -437,6 +464,7 @@ public sealed class AgentSurfaceApplication
                 Console.CancelKeyPress -= onCancel;
             }
 
+            consoleOut.SetTarget(null);
             writers.Dispose();
         }
     }
@@ -782,9 +810,16 @@ public sealed class AgentSurfaceApplication
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IOperationInvocationPolicy, DangerousOperationConfirmationPolicy>());
         builder.Services.TryAddSingleton(BuildCatalog);
-        builder.Services.TryAddSingleton(static services => new OperationInvoker(
-            services,
-            policies: services.GetServices<IOperationInvocationPolicy>()));
+        builder.Services.TryAddSingleton(static services =>
+        {
+            var invokerOptions = new OperationInvokerOptions();
+            foreach (var filter in services.GetServices<IOperationInvocationFilter>())
+            {
+                invokerOptions.Filters.Add(filter);
+            }
+
+            return new OperationInvoker(services, policies: services.GetServices<IOperationInvocationPolicy>(), options: invokerOptions);
+        });
         builder.Services.TryAddSingleton(static services => new McpOperationAdapter(
             services.GetRequiredService<OperationCatalog>().ForSurface(AgentSurface.Mcp),
             services.GetRequiredService<OperationInvoker>()));
@@ -818,12 +853,17 @@ public sealed class AgentSurfaceApplication
         private readonly bool _interactive;
         private readonly List<TextWriter> _owned = [];
 
+        // Synchronized: result errors and routed library diagnostics from concurrent commands share this writer.
+        private static readonly Lazy<TextWriter> RedirectedError = new(static () => TextWriter.Synchronized(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true }));
+
         private CliWriters(TextWriter output, TextWriter error, bool interactive)
         {
             _output = output;
             _error = error;
             _interactive = interactive;
         }
+
+        public TextWriter Error => _error;
 
         public static CliWriters Create(AgentSurfaceApplication application)
         {
@@ -849,8 +889,8 @@ public sealed class AgentSurfaceApplication
             {
                 if (Console.IsErrorRedirected)
                 {
-                    error = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
-                    owned.Add(error);
+                    // Shared and never disposed: flows started during the command keep it as their Console.Out route after the command ends.
+                    error = RedirectedError.Value;
                 }
                 else
                 {

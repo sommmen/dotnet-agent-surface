@@ -99,7 +99,7 @@ Keeping the MCP server outside a WinForms or WPF process prevents protocol traff
 | `DotNetAgentSurface.AspNetCore` | Discovers operations from ASP.NET Core [API Explorer](docs/aspnetcore.md), or serves any route through generic [get/post/outes commands](docs/aspnetcore.md#generic-http-commands) |
 | `DotNetAgentSurface.Hangfire` | Exposes [Hangfire](docs/hangfire.md) recurring and class-based jobs |
 | `DotNetAgentSurface.SignalR` | Server-to-client SignalR send operations |
-| `DotNetAgentSurface.Cap` | Publishes [DotNetCore.CAP](docs/cap.md) events and runs CAP consumers directly |
+| `DotNetAgentSurface.Cap` | Publishes [DotNetCore.CAP](docs/cap.md) events, reports their real send outcome from a CLI host, and runs CAP consumers directly |
 
 Descriptions can come from XML comments instead of repeating them in the attribute; see [Descriptions from XML comments](docs/xml-descriptions.md).
 

@@ -409,6 +409,40 @@ public sealed class CapConsumerOperationTests
     }
 
     [Fact]
+    public async Task RunCapConsumer_accepts_a_topic_with_or_without_the_CAP_topic_prefix()
+    {
+        using var provider = CapTestHost.BuildProvider(capOptions: options => options.TopicNamePrefix = "dev");
+        var catalog = new OperationCatalogBuilder().AddCapConsumerRunnerOperations().Build();
+
+        var bare = await CapTestHost.RunAsync(provider, catalog, "run-cap-consumer", new { topic = "orders.created", payload = new { orderId = 1 } });
+        var prefixed = await CapTestHost.RunAsync(provider, catalog, "run-cap-consumer", new { topic = "dev.orders.created", payload = new { orderId = 2 } });
+        var unknown = await CapTestHost.RunAsync(provider, catalog, "run-cap-consumer", new { topic = "nothing.here" });
+
+        Assert.True(bare.Succeeded, bare.Error);
+        Assert.True(prefixed.Succeeded, prefixed.Error);
+        Assert.Equal("dev.orders.created", Assert.IsType<CapConsumerRunResult>(bare.Value).Topic);
+        var received = provider.GetRequiredService<RecordingSink>().Received.ToArray();
+        Assert.Equal([1, 2], received.Select(item => item.OrderId));
+        Assert.All(received, item => Assert.Equal("dev.orders.created", item.MessageName));
+        Assert.False(unknown.Succeeded);
+        Assert.True(unknown.IsUsageError);
+        Assert.Contains("No CAP consumer matches topic 'nothing.here'", unknown.Error);
+    }
+
+    [Fact]
+    public async Task RunCapConsumer_without_a_topic_prefix_runs_with_the_topic_as_given()
+    {
+        using var provider = CapTestHost.BuildProvider();
+        var catalog = new OperationCatalogBuilder().AddCapConsumerRunnerOperations().Build();
+
+        var result = await CapTestHost.RunAsync(provider, catalog, "run-cap-consumer", new { topic = "orders.created", payload = new { orderId = 1 } });
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal("orders.created", Assert.IsType<CapConsumerRunResult>(result.Value).Topic);
+        Assert.Equal("orders.created", Assert.Single(provider.GetRequiredService<RecordingSink>().Received).MessageName);
+    }
+
+    [Fact]
     public async Task The_command_line_runs_a_consumer_and_publishes_through_the_catalog()
     {
         var publisher = new RecordingPublisher();

@@ -5,9 +5,9 @@ using Microsoft.Extensions.Options;
 
 namespace DotNetAgentSurface.Cap;
 
-internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptions> options) : ICapPublishOutcomeTracker
+internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptions> options, int maxRetainedEntries) : ICapPublishOutcomeTracker
 {
-    private const int MaxRetainedEntries = 1000;
+    private const int DefaultMaxRetainedEntries = 1000;
     internal const string UnconfirmedError = "stored, not confirmed sent";
     internal const string UncommittedError = "stored, not sent: the transaction was not committed";
 
@@ -15,7 +15,13 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _order = new();
+    private readonly Lock _trimLock = new();
     private readonly CapPublisherRuntimeOptions _options = options.Value;
+
+    public CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptions> options)
+        : this(options, DefaultMaxRetainedEntries)
+    {
+    }
 
     public bool IsEnabled => _options.Enabled;
 
@@ -189,11 +195,17 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
     private void Trim()
     {
-        while (_order.Count > MaxRetainedEntries && _order.TryPeek(out var oldest)
-               && _entries.TryGetValue(oldest, out var entry) && entry.Outcome.Task.IsCompleted
-               && _order.TryDequeue(out oldest))
+        lock (_trimLock)
         {
-            _entries.TryRemove(oldest, out _);
+            while (_order.Count > maxRetainedEntries && _order.TryDequeue(out var oldest))
+            {
+                // An evicted entry that is still unresolved (rolled back, hung, never dispatched) reports
+                // Stored so its waiters return instead of hanging on an outcome nobody will set.
+                if (_entries.TryRemove(oldest, out var entry))
+                {
+                    entry.Outcome.TrySetResult(CapPublishStatus.Stored);
+                }
+            }
         }
     }
 

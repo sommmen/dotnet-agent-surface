@@ -51,6 +51,7 @@ public sealed class CapPublishOutcomeTrackerTests
         var tracker = CreateTracker();
         var mismatches = 0;
         var evictedBeforeWaiting = 0;
+        var sent = 0;
 
         await Parallel.ForAsync(0, 2000, TestContext.Current.CancellationToken, async (i, cancellationToken) =>
         {
@@ -67,10 +68,14 @@ public sealed class CapPublishOutcomeTrackerTests
             {
                 Interlocked.Increment(ref mismatches);
             }
+            else if (outcome.Status == CapPublishStatus.Sent)
+            {
+                Interlocked.Increment(ref sent);
+            }
         });
 
         Assert.Equal(0, mismatches);
-        Assert.True(evictedBeforeWaiting < 2000, "no waiter ever observed an outcome");
+        Assert.True(sent >= 200, $"only {sent} of 2000 waiters observed Sent ({evictedBeforeWaiting} evicted before waiting)");
         Assert.True(RetainedCount(tracker) <= Limit, $"retained {RetainedCount(tracker)}");
     }
 

@@ -17,6 +17,7 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
 
     public async ValueTask StartAsync(CancellationToken stoppingToken)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _startLock.WaitAsync(stoppingToken).ConfigureAwait(false);
         try
         {
@@ -27,13 +28,29 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
 
             // The dispatcher's background loops capture this execution context; keep the operation's scope out of it.
             CapPublishOutcomeTracker.Scope = null;
-            _linked = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, stoppingToken);
-            await inner.StartAsync(_linked.Token).ConfigureAwait(false);
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, stoppingToken);
+            try
+            {
+                await inner.StartAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                linked.Dispose();
+                throw;
+            }
+
+            _linked = linked;
             _started = true;
         }
         finally
         {
-            _startLock.Release();
+            try
+            {
+                _startLock.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
     }
 
@@ -118,6 +135,7 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
         inner.Dispose();
         _linked?.Dispose();
         _stopping.Dispose();
+        _startLock.Dispose();
     }
 
     private async ValueTask EnsureStartedAsync()

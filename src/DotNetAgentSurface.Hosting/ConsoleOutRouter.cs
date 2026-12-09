@@ -9,6 +9,8 @@ namespace DotNetAgentSurface.Hosting;
 internal sealed class ConsoleOutRouter : TextWriter
 {
     private static readonly Lock InstallLock = new();
+    private static ConsoleOutRouter? _installed;
+    private static TextWriter? _installedOut;
     private readonly TextWriter _fallback;
     private readonly AsyncLocal<TextWriter?> _target = new();
 
@@ -25,13 +27,16 @@ internal sealed class ConsoleOutRouter : TextWriter
     {
         lock (InstallLock)
         {
-            if (Console.Out is ConsoleOutRouter router)
+            if (_installed is not null && ReferenceEquals(Console.Out, _installedOut))
             {
-                return router;
+                return _installed;
             }
 
-            router = new ConsoleOutRouter(Console.Out);
+            var router = new ConsoleOutRouter(Console.Out);
             Console.SetOut(router);
+            // Console.SetOut wraps the router in a synchronized writer, so the router is recognised by that wrapper.
+            _installedOut = Console.Out;
+            _installed = router;
             return router;
         }
     }

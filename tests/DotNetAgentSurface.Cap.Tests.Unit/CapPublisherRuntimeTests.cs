@@ -93,9 +93,9 @@ public sealed class CapPublisherRuntimeTests
         await using var provider = CapTestHost.BuildPublisherProvider(configure: services => services.AddSingleton<IConsumerRegister>(register));
 
         var result = await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
-        await Task.Delay(300, TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded, result.Error);
+        Assert.All(provider.GetServices<IHostedService>().OfType<BackgroundService>(), service => Assert.Null(service.ExecuteTask));
         Assert.Equal(CapPublishStatus.Sent, Assert.Single(Events(result).Published).Status);
         Assert.Single(provider.GetRequiredService<RecordingTransport>().Sent);
         Assert.Equal(0, register.StartCount);

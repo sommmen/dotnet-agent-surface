@@ -20,10 +20,14 @@
     <MinMicrosoftExtensionsAIAbstractionsVersion>10.0.0</MinMicrosoftExtensionsAIAbstractionsVersion>
     <MinSystemTextJsonVersion>10.0.1</MinSystemTextJsonVersion>
     <MinHangfireCoreVersion>1.8.0</MinHangfireCoreVersion>
+    <MinDotNetCoreCapVersion>10.0.0</MinDotNetCoreCapVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageVersion Include="DotNet.ReproducibleBuilds" Version="2.0.5" />
+    <PackageVersion Include="DotNetCore.CAP" Version="$(MinDotNetCoreCapVersion)" />
+    <PackageVersion Include="DotNetCore.CAP.InMemoryStorage" Version="$(MinDotNetCoreCapVersion)" />
+    <PackageVersion Include="DotNetCore.CAP.RabbitMQ" Version="$(MinDotNetCoreCapVersion)" />
     <PackageVersion Include="Hangfire.Core" Version="$(MinHangfireCoreVersion)" />
     <PackageVersion Include="Hangfire.Console" Version="1.4.3" />
     <PackageVersion Include="Hangfire.InMemory" Version="1.0.0" />
@@ -41,6 +45,7 @@
     <PackageVersion Include="Nerdbank.GitVersioning" Version="3.10.94" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+    <PackageVersion Include="Savorboard.CAP.InMemoryMessageQueue" Version="$(MinDotNetCoreCapVersion)" />
     <PackageVersion Include="PolySharp" Version="1.17.1" />
     <PackageVersion Include="System.Text.Json" Version="11.0.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />

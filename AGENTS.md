@@ -28,11 +28,13 @@ on this repository; it does not depend on them.
   fallback: <https://github.com/sommmen/dotnet-efcore-mcp>.
 ## Project structure
 
-- `src/` — seven libraries: `DotNetAgentSurface.Core`, `.CommandLine`, `.Mcp`,
-  `.Hosting`, `.AspNetCore`, `.Hangfire` and `.SignalR`.
+- `src/` — eight libraries: `DotNetAgentSurface.Core`, `.CommandLine`, `.Mcp`,
+  `.Hosting`, `.AspNetCore`, `.Hangfire`, `.SignalR` and `.Cap`.
 - `tests/` — one test project per library (xUnit v3 on Microsoft.Testing.Platform),
   plus `DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration`, an opt-in Testcontainers suite
-  that skips unless `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS=1`. The Hosting tests also run
+  that skips unless `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS=1`, and
+  `DotNetAgentSurface.Cap.RabbitMq.Tests.Integration`, which skips unless
+  `DOTNETAGENTSURFACE_CAP_RABBITMQ_URI` holds an AMQP URI. The Hosting tests also run
   the `CliAndMcp` sample end to end.
 - `samples/` — host applications demonstrating each surface; see [samples/README.md](samples/README.md).
 - `docs/development/` — design slices; `features/` — feature plans. Open work is tracked as GitHub issues.

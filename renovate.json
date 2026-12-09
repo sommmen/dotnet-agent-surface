@@ -17,17 +17,21 @@
   ],
   "packageRules": [
     {
-      "description": "Shipped dependency floors: the published packages declare these versions so consumers on older servicing releases restore without NU1605/NU1109. Raise them by hand only when the code needs something newer.",
+      "description": "Shipped dependency floors: the published packages declare these versions so consumers on older servicing releases restore without NU1605/NU1109. Raise them by hand only when the code needs something newer. The DotNetCore.CAP companion packages used by the tests stay at the same version so they resolve against the pinned DotNetCore.CAP floor.",
       "matchManagers": [
         "nuget"
       ],
       "matchDepNames": [
+        "DotNetCore.CAP",
+        "DotNetCore.CAP.InMemoryStorage",
+        "DotNetCore.CAP.RabbitMQ",
         "Hangfire.Core",
         "Microsoft.Extensions.AI.Abstractions",
         "Microsoft.Extensions.DependencyInjection.Abstractions",
         "Microsoft.Extensions.Hosting",
         "Microsoft.Extensions.Logging",
-        "Microsoft.Extensions.Logging.Abstractions"
+        "Microsoft.Extensions.Logging.Abstractions",
+        "Savorboard.CAP.InMemoryMessageQueue"
       ],
       "enabled": false
     },

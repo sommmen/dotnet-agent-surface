@@ -7,6 +7,7 @@
     <Project Path="src/DotNetAgentSurface.Hosting/DotNetAgentSurface.Hosting.csproj" />
     <Project Path="src/DotNetAgentSurface.Hangfire/DotNetAgentSurface.Hangfire.csproj" />
     <Project Path="src/DotNetAgentSurface.SignalR/DotNetAgentSurface.SignalR.csproj" />
+    <Project Path="src/DotNetAgentSurface.Cap/DotNetAgentSurface.Cap.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/DotNetAgentSurface.Samples.TaskTracker/DotNetAgentSurface.Samples.TaskTracker.csproj" />
@@ -27,5 +28,7 @@
     <Project Path="tests/DotNetAgentSurface.Hangfire.Tests.Unit/DotNetAgentSurface.Hangfire.Tests.Unit.csproj" />
     <Project Path="tests/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.csproj" />
     <Project Path="tests/DotNetAgentSurface.SignalR.Tests.Unit/DotNetAgentSurface.SignalR.Tests.Unit.csproj" />
+    <Project Path="tests/DotNetAgentSurface.Cap.Tests.Unit/DotNetAgentSurface.Cap.Tests.Unit.csproj" />
+    <Project Path="tests/DotNetAgentSurface.Cap.RabbitMq.Tests.Integration/DotNetAgentSurface.Cap.RabbitMq.Tests.Integration.csproj" />
   </Folder>
 </Solution>

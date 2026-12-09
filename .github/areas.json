@@ -44,6 +44,12 @@
       "themes": ["explicit exposure", "shared policy enforcement"]
     },
     {
+      "name": "cap",
+      "description": "Publishes DotNetCore.CAP events and runs CAP consumers directly",
+      "paths": ["src/DotNetAgentSurface.Cap/**", "tests/DotNetAgentSurface.Cap*/**", "docs/cap.md"],
+      "themes": ["explicit exposure", "shared policy enforcement"]
+    },
+    {
       "name": "sample",
       "description": "Sample applications showing the surfaces end to end",
       "paths": ["samples/**"],

@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (DotNetAgentSurface.Cap)
+
+- New `DotNetAgentSurface.Cap` package ([#148](https://github.com/sommmen/dotnet-agent-surface/issues/148)) for applications that use [DotNetCore.CAP](https://github.com/dotnetcore/CAP) (`net10.0`, `DotNetCore.CAP` 10.0.0 or later). `AddCapPublishOperation` adds `publish-cap-message` (name, JSON payload, optional headers, callback name and delay; `Confirm` by default). `AddCapConsumerOperations` discovers `[CapSubscribe]` methods and adds one typed `run-cap-consumer-<topic>` operation each, and `AddCapConsumerRunnerOperations` adds `list-cap-consumers` and `run-cap-consumer` for wildcard topics. A consumer runs in-process through CAP's own subscribe invoker, bypassing the broker and storage; callbacks are never published. See [docs/cap.md](docs/cap.md). Package baseline validation is disabled for this package until its first preview is published.
+
 ### Changed
 
 - Default list columns in CLI output now rank identifying fields first: exact `id`, `key`, `code`, `name`, `title`, `number`, `status`, `state`, `type`, `email`, then names ending in `Name`/`Number`/`Code`/`Status`/`Title`, then other scalars, then foreign keys (`*Id`) and `*Url`/`*Uri`, taken from the union of the items' properties. A list or wrapped result that lost columns gets a `columns` note (`Showing 4 of 12 columns per item; use --full or --fields to choose.`).

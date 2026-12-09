@@ -647,12 +647,7 @@ public sealed class OperationCommandLineAdapter
     private Dictionary<string, JsonElement> ParseInputs(OperationDescriptor operation, string[] arguments, GlobalState state)
     {
         var parameters = operation.Parameters.Where(static parameter => !parameter.IsAmbient).ToArray();
-        var byKey = new Dictionary<string, OperationParameterDescriptor>(StringComparer.Ordinal);
-        foreach (var parameter in parameters)
-        {
-            byKey[OperationNaming.ToMatchKey(parameter.Name)] = parameter;
-        }
-
+        var byKey = IndexByMatchKey(parameters);
         var groups = ExpansionGroups(parameters, byKey);
         var groupJson = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var inputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
@@ -806,13 +801,34 @@ public sealed class OperationCommandLineAdapter
     private sealed record ExpansionGroup(string Name, IReadOnlyList<OperationParameterDescriptor> Members);
 
     // An expanded parameter object also accepts one JSON object under its own name, unless a real parameter already uses it.
+    private static Dictionary<string, OperationParameterDescriptor> IndexByMatchKey(OperationParameterDescriptor[] parameters)
+    {
+        var byKey = new Dictionary<string, OperationParameterDescriptor>(StringComparer.Ordinal);
+        foreach (var parameter in parameters)
+        {
+            byKey[OperationNaming.ToMatchKey(parameter.Name)] = parameter;
+        }
+
+        return byKey;
+    }
+
     private static Dictionary<string, ExpansionGroup> ExpansionGroups(
         OperationParameterDescriptor[] parameters,
-        Dictionary<string, OperationParameterDescriptor> byKey) =>
-        parameters.Where(static parameter => parameter.ExpandedFrom is not null)
-            .GroupBy(static parameter => parameter.ExpandedFrom!, StringComparer.Ordinal)
-            .Where(group => !byKey.ContainsKey(OperationNaming.ToMatchKey(group.Key)))
-            .ToDictionary(group => OperationNaming.ToMatchKey(group.Key), group => new ExpansionGroup(group.Key, group.ToArray()), StringComparer.Ordinal);
+        Dictionary<string, OperationParameterDescriptor> byKey)
+    {
+        var groups = new Dictionary<string, ExpansionGroup>(StringComparer.Ordinal);
+        foreach (var group in parameters.Where(static parameter => parameter.ExpandedFrom is not null)
+                     .GroupBy(static parameter => parameter.ExpandedFrom!, StringComparer.Ordinal))
+        {
+            var key = OperationNaming.ToMatchKey(group.Key);
+            if (!byKey.ContainsKey(key))
+            {
+                groups[key] = new ExpansionGroup(group.Key, group.ToArray());
+            }
+        }
+
+        return groups;
+    }
 
     private static JsonElement ParseGroupJson(ExpansionGroup group, string text)
     {
@@ -1107,8 +1123,7 @@ public sealed class OperationCommandLineAdapter
             lines.Add(string.Empty);
             lines.Add("Operation flags:");
             lines.AddRange(parameters.Select(RenderParameterHelp));
-            var byKey = parameters.ToDictionary(static parameter => OperationNaming.ToMatchKey(parameter.Name), StringComparer.Ordinal);
-            lines.AddRange(ExpansionGroups(parameters, byKey).Values.Select(static group =>
+            lines.AddRange(ExpansionGroups(parameters, IndexByMatchKey(parameters)).Values.Select(static group =>
                 $"  --{OperationNaming.ToKebabCase(group.Name)} <json> (optional) - all of the above {group.Name} members as one JSON object; explicit flags win"));
         }
 

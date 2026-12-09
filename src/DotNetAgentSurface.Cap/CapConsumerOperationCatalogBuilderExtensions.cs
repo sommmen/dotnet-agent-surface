@@ -57,6 +57,12 @@ public static class CapConsumerOperationCatalogBuilderExtensions
                 continue;
             }
 
+            if (descriptor.PayloadType is { } payloadType && !IsSupportedPayloadType(payloadType))
+            {
+                Skip(options, descriptor, $"The payload type '{payloadType}' is a by-ref, pointer, ref struct or open generic type and cannot be bound as an operation input.");
+                continue;
+            }
+
             var name = options.NameFactory?.Invoke(descriptor) ?? DefaultName(descriptor.Topic);
             if (!usedNames.Add(name))
             {
@@ -195,6 +201,9 @@ public static class CapConsumerOperationCatalogBuilderExtensions
     private static IConsumerServiceSelector GetSelector(IServiceProvider services) =>
         services.GetService<IConsumerServiceSelector>()
         ?? throw new OperationException(CapConsumerRunner.MissingCapMessage);
+
+    private static bool IsSupportedPayloadType(Type type) =>
+        !type.IsByRef && !type.IsPointer && !type.IsFunctionPointer && !type.IsByRefLike && !type.ContainsGenericParameters;
 
     private static string DefaultName(string topic) =>
         "run-cap-consumer-" + OperationNaming.ToKebabCase(topic.Replace('.', '-'));

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DotNetAgentSurface.Core;
 using DotNetCore.CAP;
+using DotNetCore.CAP.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Savorboard.CAP.InMemoryMessageQueue;
 
@@ -31,8 +32,30 @@ internal static class CapTestHost
         return services.BuildServiceProvider();
     }
 
-    public static OperationInvoker CreateInvoker(IServiceProvider services) =>
-        new(services, policies: [new DangerousOperationConfirmationPolicy()]);
+    public static ServiceProvider BuildPublisherProvider(
+        Action<CapPublisherRuntimeOptions>? runtime = null,
+        Action<IServiceCollection>? configure = null,
+        Action<CapOptions>? capOptions = null) =>
+        BuildProvider(
+            services =>
+            {
+                services.AddSingleton<RecordingTransport>();
+                services.AddSingleton<ITransport>(static provider => provider.GetRequiredService<RecordingTransport>());
+                configure?.Invoke(services);
+                services.AddAgentSurfaceCapPublisher(runtime);
+            },
+            capOptions);
+
+    public static OperationInvoker CreateInvoker(IServiceProvider services)
+    {
+        var options = new OperationInvokerOptions();
+        foreach (var filter in services.GetServices<IOperationInvocationFilter>())
+        {
+            options.Filters.Add(filter);
+        }
+
+        return new(services, policies: [new DangerousOperationConfirmationPolicy()], options: options);
+    }
 
     public static IReadOnlyDictionary<string, JsonElement> Inputs(object value) =>
         JsonSerializer.SerializeToElement(value).EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone());

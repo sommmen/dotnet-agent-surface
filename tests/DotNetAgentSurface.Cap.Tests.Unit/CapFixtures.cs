@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using DotNetCore.CAP;
 using DotNetCore.CAP.Filter;
+using DotNetCore.CAP.Internal;
+using DotNetCore.CAP.Messages;
+using DotNetCore.CAP.Transport;
 
 namespace DotNetAgentSurface.Cap.Tests.Unit;
 
@@ -163,6 +166,74 @@ public sealed class LegacyOrdersController
     public void OnOrder(OrderCreated order)
     {
     }
+}
+
+public sealed class RecordingTransport : ITransport
+{
+    public ConcurrentQueue<TransportMessage> Sent { get; } = new();
+
+    public BrokerAddress BrokerAddress { get; } = new("recording", "localhost");
+
+    public Task<OperateResult> SendAsync(TransportMessage message)
+    {
+        Sent.Enqueue(message);
+        return Task.FromResult(OperateResult.Success);
+    }
+}
+
+public sealed class FailingTransport : ITransport
+{
+    public BrokerAddress BrokerAddress { get; } = new("failing", "localhost");
+
+    public Task<OperateResult> SendAsync(TransportMessage message) =>
+        Task.FromResult(OperateResult.Failed(new InvalidOperationException("ACCESS_REFUSED - Login was refused\nsecond line")));
+}
+
+public sealed class HangingTransport : ITransport
+{
+    private readonly TaskCompletionSource<OperateResult> _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public BrokerAddress BrokerAddress { get; } = new("hanging", "localhost");
+
+    public Task<OperateResult> SendAsync(TransportMessage message) => _never.Task;
+}
+
+public sealed class SpyConsumerRegister : IConsumerRegister
+{
+    public int StartCount { get; private set; }
+
+    public bool IsHealthy() => false;
+
+    public ValueTask ReStartAsync(bool force = false) => ValueTask.CompletedTask;
+
+    public ValueTask StartAsync(CancellationToken stoppingToken)
+    {
+        StartCount++;
+        return ValueTask.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+    }
+}
+
+public sealed class UncommittedTransaction : CapTransactionBase
+{
+    public UncommittedTransaction(IDispatcher dispatcher)
+        : base(dispatcher)
+    {
+        DbTransaction = new object();
+    }
+
+    public override void Commit() => Flush();
+
+    public override Task CommitAsync(CancellationToken cancellationToken = default) => FlushAsync();
+
+    public override void Rollback()
+    {
+    }
+
+    public override Task RollbackAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public sealed class RecordingFilter(RecordingSink sink) : SubscribeFilter

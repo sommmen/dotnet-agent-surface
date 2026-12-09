@@ -1,0 +1,92 @@
+using System.Text.Json.Serialization;
+
+namespace DotNetAgentSurface.Cap;
+
+/// <summary>Configures the publisher-only CAP runtime registered by <c>AddAgentSurfaceCapPublisher</c>.</summary>
+public sealed class CapPublisherRuntimeOptions
+{
+    /// <summary>
+    /// Gets or sets whether the runtime sends stored messages. When <see langword="false"/>, messages are still stored
+    /// (so a CAP instance with a retry processor can send them later) and every enqueue is reported as
+    /// <see cref="CapPublishStatus.Skipped"/> with <see cref="DisabledReason"/>; nothing throws. Defaults to <see langword="true"/>.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Gets or sets the reason reported on every skipped enqueue while <see cref="Enabled"/> is <see langword="false"/>.</summary>
+    public string? DisabledReason { get; set; }
+
+    /// <summary>
+    /// Gets or sets how long the runtime waits for in-flight sends, both after each operation (before its side-effect
+    /// report is attached) and once more when the host is disposed. A send still unconfirmed by then is abandoned and
+    /// reported as pending. Defaults to 5 seconds.
+    /// </summary>
+    public TimeSpan FlushTimeout { get; set; } = TimeSpan.FromSeconds(5);
+}
+
+/// <summary>The observed state of a CAP message published through the publisher runtime.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CapPublishStatus>))]
+public enum CapPublishStatus
+{
+    /// <summary>The transport confirmed the send.</summary>
+    Sent,
+
+    /// <summary>The send failed; the stored row is marked failed.</summary>
+    Failed,
+
+    /// <summary>The message is stored but was not (yet) confirmed sent: a rolled-back or uncommitted transaction, or a send that did not finish in time.</summary>
+    Stored,
+
+    /// <summary>The message is stored and scheduled to be sent at a later time.</summary>
+    Scheduled,
+
+    /// <summary>The message is stored but the runtime is disabled, so it was not sent.</summary>
+    Skipped,
+}
+
+/// <summary>One CAP message published during an operation, or during the process lifetime.</summary>
+/// <param name="MessageId">The CAP message id.</param>
+/// <param name="Topic">The topic the message was published to, including <c>CapOptions.TopicNamePrefix</c>.</param>
+/// <param name="Status">The observed state of the message.</param>
+/// <param name="Error">The first line of the failure, or why the message is pending; otherwise <see langword="null"/>.</param>
+/// <param name="DelayedUntil">When a scheduled message becomes due; otherwise <see langword="null"/>.</param>
+public sealed record CapPublishedEvent(
+    string MessageId,
+    string Topic,
+    CapPublishStatus Status,
+    string? Error = null,
+    DateTimeOffset? DelayedUntil = null);
+
+/// <summary>The CAP messages an operation published, grouped by outcome.</summary>
+/// <param name="Published">Messages that were sent or scheduled.</param>
+/// <param name="Failed">Messages whose send failed.</param>
+/// <param name="Pending">Messages that are stored but not sent: uncommitted, unconfirmed or skipped.</param>
+public sealed record CapPublishEvents(
+    IReadOnlyList<CapPublishedEvent> Published,
+    IReadOnlyList<CapPublishedEvent> Failed,
+    IReadOnlyList<CapPublishedEvent> Pending);
+
+/// <summary>Tracks the outcome of the CAP messages sent by the publisher runtime.</summary>
+public interface ICapPublishOutcomeTracker
+{
+    /// <summary>Gets whether the runtime sends stored messages.</summary>
+    bool IsEnabled { get; }
+
+    /// <summary>Gets the reason reported for skipped messages while the runtime is disabled.</summary>
+    string? DisabledReason { get; }
+
+    /// <summary>Returns the messages published recently in this process, grouped by outcome.</summary>
+    CapPublishEvents Snapshot();
+
+    /// <summary>
+    /// Waits for the outcome of one message: <see cref="CapPublishStatus.Sent"/>, <see cref="CapPublishStatus.Failed"/>,
+    /// <see cref="CapPublishStatus.Scheduled"/> or <see cref="CapPublishStatus.Skipped"/>. Returns <see langword="null"/>
+    /// when the message is unknown or no outcome arrives within <paramref name="timeout"/>.
+    /// </summary>
+    Task<CapPublishedEvent?> WaitForOutcomeAsync(string messageId, TimeSpan timeout, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Waits for in-flight sends, never longer than <paramref name="timeout"/>, and returns <see cref="Snapshot"/>. A send
+    /// still unconfirmed by then is reported as pending; a hung transport is abandoned, not awaited.
+    /// </summary>
+    Task<CapPublishEvents> FlushAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
+}

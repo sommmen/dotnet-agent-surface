@@ -35,7 +35,8 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         set => CurrentScope.Value = value;
     }
 
-    public CapPublishEvents Snapshot() => Group(_order.Distinct());
+    public CapPublishEvents Snapshot() =>
+        Group(_order.Distinct().Select(id => _entries.TryGetValue(id, out var entry) ? entry : null).OfType<Entry>());
 
     public async Task<CapPublishedEvent?> WaitForOutcomeAsync(string messageId, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
@@ -46,7 +47,7 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
         try
         {
-            await entry.Outcome.Task.WaitAsync(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout, cancellationToken).ConfigureAwait(false);
+            await entry.Outcome.Task.WaitAsync(NormalizeTimeout(timeout), cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -64,15 +65,21 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
     internal async Task<CapPublishEvents?> FlushScopeAsync(CapPublishScope scope, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var ids = scope.Ids;
-        if (ids.Count == 0)
+        var entries = scope.Entries;
+        if (entries.Count == 0)
         {
             return null;
         }
 
-        var entries = ids.Select(id => _entries.TryGetValue(id, out var entry) ? entry : null).OfType<Entry>().ToArray();
-        await WaitForInFlightAsync(entries, timeout, cancellationToken).ConfigureAwait(false);
-        return Group(ids);
+        try
+        {
+            await WaitForInFlightAsync(entries, timeout, cancellationToken).ConfigureAwait(false);
+            return Group(entries);
+        }
+        finally
+        {
+            Release(scope, entries);
+        }
     }
 
     internal void RecordStored(string messageId, string? topic)
@@ -120,6 +127,9 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         return (end < 0 ? text : text[..end]).Trim();
     }
 
+    internal static TimeSpan NormalizeTimeout(TimeSpan timeout) =>
+        timeout == Timeout.InfiniteTimeSpan || timeout >= TimeSpan.Zero ? timeout : TimeSpan.Zero;
+
     private static async Task WaitForInFlightAsync(IEnumerable<Entry> entries, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var pending = entries.Where(static entry => entry.IsInFlight && !entry.Outcome.Task.IsCompleted).Select(static entry => entry.Outcome.Task).ToArray();
@@ -130,25 +140,20 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
         try
         {
-            await Task.WhenAll(pending).WaitAsync(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(pending).WaitAsync(NormalizeTimeout(timeout), cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
         }
     }
 
-    private CapPublishEvents Group(IEnumerable<string> ids)
+    private static CapPublishEvents Group(IEnumerable<Entry> entries)
     {
         var published = new List<CapPublishedEvent>();
         var failed = new List<CapPublishedEvent>();
         var pending = new List<CapPublishedEvent>();
-        foreach (var id in ids)
+        foreach (var entry in entries)
         {
-            if (!_entries.TryGetValue(id, out var entry))
-            {
-                continue;
-            }
-
             var item = entry.ToEvent();
             (item.Status switch
             {
@@ -182,7 +187,7 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
             if (scope is not null && entry.OwnerScope is null)
             {
                 entry.OwnerScope = scope;
-                scope.Add(messageId);
+                scope.Add(entry);
             }
         }
 
@@ -197,10 +202,38 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
             {
                 // An evicted entry that is still unresolved (rolled back, hung, never dispatched) reports
                 // Stored so its waiters return instead of hanging on an outcome nobody will set.
-                if (_entries.TryRemove(oldest, out var entry))
+                if (!_entries.TryGetValue(oldest, out var entry))
                 {
-                    entry.Outcome.TrySetResult(CapPublishStatus.Stored);
+                    continue;
                 }
+
+                // An entry of a running operation stays until that operation has reported, so its later outcome still lands.
+                if (entry.OwnerScope is { } scope && scope.TryDeferEviction(entry))
+                {
+                    continue;
+                }
+
+                Evict(oldest, entry);
+            }
+        }
+    }
+
+    private void Evict(string messageId, Entry entry)
+    {
+        if (_entries.TryRemove(new KeyValuePair<string, Entry>(messageId, entry)))
+        {
+            entry.Outcome.TrySetResult(CapPublishStatus.Stored);
+        }
+    }
+
+    private void Release(CapPublishScope scope, IReadOnlyList<Entry> entries)
+    {
+        scope.Complete();
+        foreach (var entry in entries)
+        {
+            if (entry.IsEvictionDeferred)
+            {
+                Evict(entry.MessageId, entry);
             }
         }
     }
@@ -216,7 +249,7 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         entry.Outcome.TrySetResult(status);
     }
 
-    private sealed class Entry(string messageId)
+    internal sealed class Entry(string messageId)
     {
         public string MessageId { get; } = messageId;
 
@@ -231,6 +264,8 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
         public bool IsInFlight { get; set; }
 
         public bool IsListed { get; set; }
+
+        public volatile bool IsEvictionDeferred;
 
         public CapPublishScope? OwnerScope { get; set; }
 
@@ -250,26 +285,49 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
 internal sealed class CapPublishScope(CapPublishScope? parent)
 {
-    private readonly List<string> _ids = [];
+    private readonly List<CapPublishOutcomeTracker.Entry> _entries = [];
+    private bool _completed;
 
     public CapPublishScope? Parent { get; } = parent;
 
-    public IReadOnlyList<string> Ids
+    public IReadOnlyList<CapPublishOutcomeTracker.Entry> Entries
     {
         get
         {
-            lock (_ids)
+            lock (_entries)
             {
-                return _ids.ToArray();
+                return _entries.ToArray();
             }
         }
     }
 
-    public void Add(string messageId)
+    public void Add(CapPublishOutcomeTracker.Entry entry)
     {
-        lock (_ids)
+        lock (_entries)
         {
-            _ids.Add(messageId);
+            _entries.Add(entry);
+        }
+    }
+
+    public bool TryDeferEviction(CapPublishOutcomeTracker.Entry entry)
+    {
+        lock (_entries)
+        {
+            if (_completed)
+            {
+                return false;
+            }
+
+            entry.IsEvictionDeferred = true;
+            return true;
+        }
+    }
+
+    public void Complete()
+    {
+        lock (_entries)
+        {
+            _completed = true;
         }
     }
 }

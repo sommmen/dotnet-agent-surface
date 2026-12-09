@@ -50,6 +50,7 @@ public sealed class CapPublishOutcomeTrackerTests
     {
         var tracker = CreateTracker();
         var mismatches = 0;
+        var evictedBeforeWaiting = 0;
 
         await Parallel.ForAsync(0, 2000, TestContext.Current.CancellationToken, async (i, cancellationToken) =>
         {
@@ -58,13 +59,41 @@ public sealed class CapPublishOutcomeTrackerTests
             var waiter = tracker.WaitForOutcomeAsync($"message-{i}", TimeSpan.FromSeconds(10), cancellationToken);
             tracker.RecordSent(message);
             var outcome = await waiter;
-            if (outcome is not null && outcome.Status is not (CapPublishStatus.Sent or CapPublishStatus.Stored))
+            if (outcome is null)
+            {
+                Interlocked.Increment(ref evictedBeforeWaiting);
+            }
+            else if (outcome.MessageId != $"message-{i}" || outcome.Status is not (CapPublishStatus.Sent or CapPublishStatus.Stored))
             {
                 Interlocked.Increment(ref mismatches);
             }
         });
 
         Assert.Equal(0, mismatches);
+        Assert.True(evictedBeforeWaiting < 2000, "no waiter ever observed an outcome");
         Assert.True(RetainedCount(tracker) <= Limit, $"retained {RetainedCount(tracker)}");
+    }
+
+    [Fact]
+    public async Task Every_waiter_below_the_limit_sees_its_own_Sent_outcome()
+    {
+        const int count = 500;
+        var tracker = CreateTracker(count * 2);
+        var wrong = new System.Collections.Concurrent.ConcurrentBag<string>();
+
+        await Parallel.ForAsync(0, count, TestContext.Current.CancellationToken, async (i, cancellationToken) =>
+        {
+            var message = Message($"message-{i}");
+            tracker.RecordEnqueued(message);
+            var waiter = tracker.WaitForOutcomeAsync($"message-{i}", TimeSpan.FromSeconds(10), cancellationToken);
+            tracker.RecordSent(message);
+            var outcome = await waiter;
+            if (outcome is null || outcome.MessageId != $"message-{i}" || outcome.Status != CapPublishStatus.Sent)
+            {
+                wrong.Add($"message-{i}: {outcome?.MessageId} {outcome?.Status}");
+            }
+        });
+
+        Assert.Empty(wrong);
     }
 }

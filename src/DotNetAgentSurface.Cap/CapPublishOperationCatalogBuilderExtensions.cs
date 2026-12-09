@@ -130,12 +130,23 @@ public static class CapPublishOperationCatalogBuilderExtensions
         var unconfirmedStatus = delayedUntil is null ? CapPublishStatus.Stored : CapPublishStatus.Scheduled;
         if (tracker is null)
         {
-            if (services?.GetService<IBootstrapper>() is { IsStarted: false }
-                && await IsStoredAsync(services, messageId).ConfigureAwait(false))
+            if (services?.GetService<IBootstrapper>() is { IsStarted: false })
             {
-                throw new OperationException(
-                    $"CAP message {messageId} to '{topic}' was stored, not confirmed sent: CAP is not started in this process. " +
-                    "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.");
+                if (await IsStoredAsync(services, messageId).ConfigureAwait(false))
+                {
+                    throw new OperationException(
+                        $"CAP message {messageId} to '{topic}' was stored, not confirmed sent: CAP is not started in this process. " +
+                        "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.");
+                }
+
+                return new CapPublishResult(
+                    name,
+                    topic,
+                    messageId,
+                    unconfirmedStatus,
+                    "CAP is not started in this process and the stored message could not be verified; nothing here will send it. " +
+                    "Register services.AddAgentSurfaceCapPublisher() after services.AddCap(...) to send it now.",
+                    delayedUntil);
             }
 
             return new CapPublishResult(name, topic, messageId, unconfirmedStatus, DelayedUntil: delayedUntil);

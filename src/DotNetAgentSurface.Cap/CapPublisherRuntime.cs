@@ -50,7 +50,7 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
 
         // The default dispatcher sends inline and its transport call takes no token, so the publisher must not await
         // it: a hung broker would otherwise hang the caller. The outcome arrives through the tracking sender.
-        _ = ObserveAsync(message, inner.EnqueueToPublish(message));
+        _ = ObserveAsync(message);
     }
 
     public async Task EnqueueToScheduler(MediumMessage message, DateTime publishTime, object? transaction = null)
@@ -124,11 +124,11 @@ internal sealed class PublisherOnlyDispatcher(IDispatcher inner, CapPublishOutco
         }
     }
 
-    private async Task ObserveAsync(MediumMessage message, ValueTask enqueue)
+    private async Task ObserveAsync(MediumMessage message)
     {
         try
         {
-            await enqueue.ConfigureAwait(false);
+            await inner.EnqueueToPublish(message).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

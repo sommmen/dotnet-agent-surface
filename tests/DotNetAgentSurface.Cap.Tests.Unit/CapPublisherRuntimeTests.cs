@@ -227,14 +227,23 @@ public sealed class CapPublisherRuntimeTests
         var provider = CapTestHost.BuildPublisherProvider(
             runtime: options => options.FlushTimeout = TimeSpan.FromMilliseconds(300),
             configure: services => services.AddSingleton<ITransport, HangingTransport>());
-        var publisher = provider.GetRequiredService<ICapPublisher>();
-        var tracker = provider.GetRequiredService<ICapPublishOutcomeTracker>();
-        await publisher.PublishAsync("orders.created", new OrderCreated { OrderId = 12 }, cancellationToken: TestContext.Current.CancellationToken);
+        var stopwatch = new Stopwatch();
+        try
+        {
+            var publisher = provider.GetRequiredService<ICapPublisher>();
+            var tracker = provider.GetRequiredService<ICapPublishOutcomeTracker>();
+            await publisher.PublishAsync("orders.created", new OrderCreated { OrderId = 12 }, cancellationToken: TestContext.Current.CancellationToken);
 
-        var stopwatch = Stopwatch.StartNew();
-        var flushed = await tracker.FlushAsync(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1), $"flush took {stopwatch.Elapsed}");
-        Assert.Equal(CapPublishStatus.Stored, Assert.Single(flushed.Pending).Status);
+            stopwatch.Start();
+            var flushed = await tracker.FlushAsync(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+            Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1), $"flush took {stopwatch.Elapsed}");
+            Assert.Equal(CapPublishStatus.Stored, Assert.Single(flushed.Pending).Status);
+        }
+        catch
+        {
+            await provider.DisposeAsync();
+            throw;
+        }
 
         stopwatch.Restart();
         await provider.DisposeAsync();

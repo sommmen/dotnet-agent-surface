@@ -426,20 +426,35 @@ public sealed class AgentSurfaceApplication
             Console.CancelKeyPress += onCancel;
         }
 
+        // When Console.Out is already this router (an earlier command in the process), the default result writer is
+        // the router itself, so the result is written with the route lifted to reach the real stdout.
+        void WriteResult(CommandLineExecutionResult result)
+        {
+            consoleOut.SetTarget(null);
+            try
+            {
+                writers.Write(result, TerminateOutputWithNewline);
+            }
+            finally
+            {
+                consoleOut.SetTarget(writers.Error);
+            }
+        }
+
         try
         {
             var result = await ExecuteCliAsync(args, cancellation.Token).ConfigureAwait(false);
-            writers.Write(result, TerminateOutputWithNewline);
+            WriteResult(result);
             return result.ExitCode;
         }
         catch (OperationCanceledException)
         {
-            writers.Write(CommandLineExecutionResult.Failure("Operation was cancelled.", 130), TerminateOutputWithNewline);
+            WriteResult(CommandLineExecutionResult.Failure("Operation was cancelled.", 130));
             return 130;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            writers.Write(CommandLineExecutionResult.Failure(exception.Message), TerminateOutputWithNewline);
+            WriteResult(CommandLineExecutionResult.Failure(exception.Message));
             return 1;
         }
         finally
@@ -871,8 +886,8 @@ public sealed class AgentSurfaceApplication
             {
                 if (Console.IsErrorRedirected)
                 {
+                    // Not owned: flows started during the command keep it as their Console.Out route after the command ends.
                     error = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
-                    owned.Add(error);
                 }
                 else
                 {

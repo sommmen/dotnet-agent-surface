@@ -45,7 +45,7 @@
     },
     {
       "name": "cap",
-      "description": "Publishes DotNetCore.CAP events and runs CAP consumers directly, including RabbitMQ integration tests",
+      "description": "Publishes DotNetCore.CAP events and runs CAP consumers directly",
       "paths": ["src/DotNetAgentSurface.Cap/**", "tests/DotNetAgentSurface.Cap*/**", "docs/cap.md"],
       "themes": ["explicit exposure", "shared policy enforcement"]
     },

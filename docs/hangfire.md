@@ -140,16 +140,10 @@ var catalog = new OperationCatalogBuilder()
         options => options.Category = "jobs")
     .Build();
 
-var result = SkillGeneratorCommand.CanHandle(args)
-    ? await SkillGeneratorCommand.ExecuteAsync(args, catalog)
-    : await new OperationCommandLineAdapter(
-            catalog,
-            new OperationInvoker(new ServiceCollection().BuildServiceProvider(), policies: [new DangerousOperationConfirmationPolicy()]),
-            new ToonAgentOutputRenderer())
-        .ExecuteAsync(args);
+return await AgentSurfaceCliHost.RunAsync(args, catalog, () => services.Value, options => options.DisposeServices = false);
 ```
 
-Pass `ToonAgentOutputRenderer` to get TOON output by default and the `--output`, `--fields` and `--full` options. An adapter built without a renderer keeps its older behaviour and prints raw JSON.
+`AgentSurfaceCliHost.RunAsync` (package `DotNetAgentSurface.Hosting`) gives TOON output by default with the `--output`, `--fields` and `--full` options, keeps host console output off standard output, and dispatches `generate`, `check` and `skill`. Hand-building an `OperationCommandLineAdapter` without a renderer prints raw JSON instead.
 
 - **Execution method.** The operation calls the one public `Execute`/`ExecuteAsync` method shaped `(CancellationToken)` or `(TOptions, CancellationToken)`. It ignores non-public overloads, such as a `protected abstract ExecuteAsync(JobContext, CancellationToken)` that subclasses implement. Operation names are kebab-cased type names (`IndexProductsJob` becomes `index-products-job`). Abstract and open generic types are skipped.
 - **Options become flags.** Each constructor parameter, public settable property and public writable field of `TOptions` becomes its own input. `record StoreOptions(Guid StoreId, bool DryRun = true)` gives `--store-id <guid>` and `--dry-run`, and the MCP input schema is flat in the same way. A missing required member is a usage error (exit 2). A member is required when:
@@ -158,7 +152,7 @@ Pass `ToonAgentOutputRenderer` to get TOON output by default and the `--output`,
   - it is a non-nullable reference type left `null`;
   - it is a `Guid` left at `Guid.Empty`.
 
-  Other value types at their zero value, such as `int Attempt` at `0`, stay optional. An options type with no members to expand keeps one JSON-valued `--workflow-options` input.
+  Other value types at their zero value, such as `int Attempt` at `0`, stay optional. An options type with no members to expand keeps one JSON-valued `--workflow-options` input. An expanded options type can also be passed whole as one JSON object, such as `--workflow-options '{"storeId":"...","dryRun":false}'` (`@file` and `-` work); explicit member flags win over it.
 - **Descriptions.** By default an operation is described as `Runs <job type> directly and captures its log transcript.`. Set `DescriptionFactory` to use your own text. `options.DescriptionFactory = XmlOperationDocumentationSource.ProbeAppBaseDirectory().GetSummary` uses each job class's XML `<summary>`, which needs `<GenerateDocumentationFile>true</GenerateDocumentationFile>` in the jobs' project. Jobs without a summary keep the default text.
 - **Lazy services.** The factory runs once, on the first job run. `--help` and `skill generate` never build the service graph.
 - **One scope per run.** Each run creates an `AsyncServiceScope` from the provider's `IServiceScopeFactory` and resolves the job from it, so scoped services such as an EF Core `DbContext` work under `ValidateScopes`. The scope is disposed when the run ends. On top of the scope, each run supplies a synthesized `PerformContext` (Hangfire.Console `WriteLine` and `WriteProgressBar` work on it), `IJobCancellationToken`, `ILogger<T>` and `ILoggerFactory`.

@@ -13,6 +13,14 @@ public static class AgentOutputProjector
     private const string RootArrayPath = "items";
 
     private static readonly string[] PrimaryFieldNames = ["id", "key", "code", "name", "title", "number", "status", "state", "type", "email"];
+    private static readonly string[] PagingPropertyNames =
+    [
+        "totalCount", "total", "count", "totalItems", "totalPages", "page", "pageNumber", "pageSize", "itemsPerPage",
+        "hasNextPage", "hasMore", "nextPage", "skip", "take", "offset", "limit", "continuationToken",
+    ];
+
+    private static readonly string[] ListPropertyNames = ["items", "data", "results", "records", "value", "rows"];
+
     private static readonly string[] MainObjectNames = ["Body", "Json", "data", "result"];
     private static readonly string[] DescriptiveSuffixes = ["Name", "Number", "Code", "Status", "Title"];
     private static readonly string[] ReferenceSuffixes = ["Id", "Url", "Uri"];
@@ -517,7 +525,10 @@ public static class AgentOutputProjector
 
                     if (property.Value is JsonArray { Count: 0 } emptyArray)
                     {
-                        firstEmpty ??= emptyArray;
+                        if (IsListResponseShape(current, property.Key))
+                        {
+                            firstEmpty ??= emptyArray;
+                        }
                     }
                     else if (property.Value is JsonObject child)
                     {
@@ -528,6 +539,10 @@ public static class AgentOutputProjector
 
             return firstEmpty;
         }
+
+        private static bool IsListResponseShape(JsonObject parent, string listName) =>
+            ListPropertyNames.Contains(listName, StringComparer.OrdinalIgnoreCase) ||
+            parent.Any(property => PagingPropertyNames.Contains(property.Key, StringComparer.OrdinalIgnoreCase));
     }
     private static bool IsScalar(JsonNode? value) => value is null or JsonValue;
 }

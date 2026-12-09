@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Text.Json;
 using DotNetAgentSurface.Core;
+using DotNetCore.CAP;
 using DotNetCore.CAP.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace DotNetAgentSurface.Cap;
 
@@ -82,6 +84,16 @@ public static class CapConsumerOperationCatalogBuilderExtensions
             if (string.IsNullOrWhiteSpace(metadata.Name))
             {
                 throw new InvalidOperationException($"Metadata enrichment produced an empty operation name for '{descriptor.ConsumerType.FullName}.{descriptor.Method.Name}'.");
+            }
+
+            if (!string.Equals(metadata.Name, name, StringComparison.Ordinal))
+            {
+                usedNames.Remove(name);
+                if (!usedNames.Add(metadata.Name))
+                {
+                    Skip(options, descriptor, $"Operation name '{metadata.Name}' is already registered.");
+                    continue;
+                }
             }
 
             var implementation = descriptor.PayloadType is null
@@ -164,7 +176,11 @@ public static class CapConsumerOperationCatalogBuilderExtensions
                 var descriptor = matches.Length == 1
                     ? matches[0].Match!
                     : throw new OperationUsageException($"No CAP consumer matches topic '{topic}'" + (group is null ? "." : $" in group '{group}'."));
-                var value = payload is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } element ? (object)element : null;
+                var capOptions = services.GetService<IOptions<CapOptions>>()?.Value
+                    ?? throw new OperationException(CapConsumerRunner.MissingCapMessage);
+                var value = payload is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } element
+                    ? CapConsumerRunner.ToMessageValue(services, capOptions, element, typeof(JsonElement))
+                    : null;
                 return await CapConsumerRunner.RunAsync(services, descriptor, topic, value, headers, cancellationToken).ConfigureAwait(false);
             },
             operation =>

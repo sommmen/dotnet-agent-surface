@@ -65,6 +65,11 @@ public static class CapPublishOperationCatalogBuilderExtensions
                 {
                     foreach (var header in headers)
                     {
+                        if (header.Key.StartsWith("cap-", StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new OperationUsageException($"Header '{header.Key}' is reserved by CAP; use the callbackName and delaySeconds inputs instead.");
+                        }
+
                         messageHeaders[header.Key] = header.Value;
                     }
                 }

@@ -324,7 +324,7 @@ public sealed class CapConsumerOperationTests
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(AgentSafetyLevel.Safe, CapTestHost.Operation(catalog, "list-cap-consumers").SafetyLevel);
         var consumers = Assert.IsAssignableFrom<IReadOnlyList<CapConsumerInfo>>(result.Value);
-        var order = Assert.Single(consumers, consumer => consumer.ConsumerType.EndsWith(nameof(OrderSubscriber), StringComparison.Ordinal));
+        var order = Assert.Single(consumers, consumer => consumer.ConsumerType == typeof(OrderSubscriber).FullName);
         Assert.Equal("orders.created", order.Topic);
         Assert.Equal("OnOrderCreated", order.Method);
         Assert.Contains(consumers, consumer => consumer.Topic == "audit.#");

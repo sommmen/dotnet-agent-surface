@@ -54,13 +54,16 @@ public sealed class CapRabbitMqCompatibilityTests
 
         await using var provider = services.BuildServiceProvider();
         var hosted = provider.GetServices<IHostedService>().ToArray();
-        foreach (var service in hosted)
-        {
-            await service.StartAsync(TestContext.Current.CancellationToken);
-        }
+        var started = new List<IHostedService>();
 
         try
         {
+            foreach (var service in hosted)
+            {
+                await service.StartAsync(TestContext.Current.CancellationToken);
+                started.Add(service);
+            }
+
             var catalog = new OperationCatalogBuilder()
                 .AddCapPublishOperation()
                 .AddCapConsumerRunnerOperations()
@@ -93,7 +96,7 @@ public sealed class CapRabbitMqCompatibilityTests
         }
         finally
         {
-            foreach (var service in hosted.Reverse())
+            foreach (var service in Enumerable.Reverse(started))
             {
                 await service.StopAsync(CancellationToken.None);
             }

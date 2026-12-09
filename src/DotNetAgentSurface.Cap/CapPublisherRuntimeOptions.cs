@@ -6,9 +6,10 @@ namespace DotNetAgentSurface.Cap;
 public sealed class CapPublisherRuntimeOptions
 {
     /// <summary>
-    /// Gets or sets whether the runtime sends stored messages. When <see langword="false"/>, messages are still stored
-    /// (so a CAP instance with a retry processor can send them later) and every enqueue is reported as
-    /// <see cref="CapPublishStatus.Skipped"/> with <see cref="DisabledReason"/>; nothing throws. Defaults to <see langword="true"/>.
+    /// Gets or sets whether the runtime publishes. When <see langword="false"/>, publishes through
+    /// <see cref="DotNetCore.CAP.ICapPublisher"/> are neither stored nor sent (so no other CAP instance on the same
+    /// storage can send them later) and each is reported as <see cref="CapPublishStatus.Skipped"/> with
+    /// <see cref="DisabledReason"/>; nothing throws. Defaults to <see langword="true"/>.
     /// </summary>
     public bool Enabled { get; set; } = true;
 
@@ -39,7 +40,7 @@ public enum CapPublishStatus
     /// <summary>The message is stored and scheduled to be sent at a later time.</summary>
     Scheduled,
 
-    /// <summary>The message is stored but the runtime is disabled, so it was not sent.</summary>
+    /// <summary>The runtime is disabled, so the message was neither stored nor sent.</summary>
     Skipped,
 }
 

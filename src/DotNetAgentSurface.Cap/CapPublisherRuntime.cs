@@ -1,9 +1,12 @@
+using System.Globalization;
 using DotNetAgentSurface.Core;
 using DotNetCore.CAP;
 using DotNetCore.CAP.Internal;
 using DotNetCore.CAP.Messages;
 using DotNetCore.CAP.Persistence;
 using DotNetCore.CAP.Transport;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace DotNetAgentSurface.Cap;
 
@@ -202,6 +205,11 @@ internal sealed class TrackingCapPublisher(ICapPublisher inner, CapPublishOutcom
 
     public async Task PublishAsync<T>(string name, T? contentObj, IDictionary<string, string?> headers, CancellationToken cancellationToken = default)
     {
+        if (SkipWhenDisabled(name, headers))
+        {
+            return;
+        }
+
         await inner.PublishAsync(name, contentObj, headers, cancellationToken).ConfigureAwait(false);
         RecordStored(headers);
     }
@@ -211,6 +219,11 @@ internal sealed class TrackingCapPublisher(ICapPublisher inner, CapPublishOutcom
 
     public async Task PublishDelayAsync<T>(TimeSpan delayTime, string name, T? contentObj, IDictionary<string, string?> headers, CancellationToken cancellationToken = default)
     {
+        if (SkipWhenDisabled(name, headers))
+        {
+            return;
+        }
+
         await inner.PublishDelayAsync(delayTime, name, contentObj, headers, cancellationToken).ConfigureAwait(false);
         RecordStored(headers);
     }
@@ -229,6 +242,28 @@ internal sealed class TrackingCapPublisher(ICapPublisher inner, CapPublishOutcom
 
     private static Dictionary<string, string?> CallbackHeaders(string? callbackName) =>
         new() { [Headers.CallbackName] = callbackName };
+
+    // CAP stores the row before it dispatches, and any started CAP instance on the same storage (a deployed retry
+    // processor or scheduler) would send it later, so a disabled publisher must not reach CAP's storage at all.
+    private bool SkipWhenDisabled(string name, IDictionary<string, string?> headers)
+    {
+        if (tracker.IsEnabled)
+        {
+            return false;
+        }
+
+        if (!headers.TryGetValue(Headers.MessageId, out var messageId) || string.IsNullOrEmpty(messageId))
+        {
+            messageId = (inner.ServiceProvider.GetService<ISnowflakeId>()?.NextId() ?? DateTime.UtcNow.Ticks).ToString(CultureInfo.InvariantCulture);
+            headers[Headers.MessageId] = messageId;
+        }
+
+        var prefix = inner.ServiceProvider.GetService<IOptions<CapOptions>>()?.Value.TopicNamePrefix;
+        var topic = string.IsNullOrEmpty(prefix) ? name : $"{prefix}.{name}";
+        headers[Headers.MessageName] = topic;
+        tracker.RecordSkipped(messageId, topic, tracker.DisabledReason);
+        return true;
+    }
 
     private void RecordStored(IDictionary<string, string?> headers)
     {

@@ -108,7 +108,10 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
     }
 
     internal void RecordSkipped(MediumMessage message, string? reason) =>
-        Resolve(Touch(message.Origin.GetId(), message.Origin.GetName()), CapPublishStatus.Skipped, reason);
+        RecordSkipped(message.Origin.GetId(), message.Origin.GetName(), reason);
+
+    internal void RecordSkipped(string messageId, string? topic, string? reason) =>
+        Resolve(Touch(messageId, topic), CapPublishStatus.Skipped, reason);
 
     internal void RecordSent(MediumMessage message) =>
         Resolve(Touch(message.Origin.GetId(), message.Origin.GetName()), CapPublishStatus.Sent, null);

@@ -110,16 +110,19 @@ A failed send is listed under `Failed` with its reason, but it does not fail an 
 
 - `Stored`: a message published in a CAP transaction that was rolled back or never committed. Or a send not confirmed
   within `FlushTimeout`, reported with `stored, not confirmed sent`.
-- `Skipped`: a message stored while the runtime is disabled, with `DisabledReason` as its `Error`.
+- `Skipped`: a message published while the runtime is disabled. It was not stored or sent; `DisabledReason` is its
+  `Error`.
 
 `ICapPublishOutcomeTracker` exposes the same data (`Snapshot`, `WaitForOutcomeAsync`, `FlushAsync`) for code outside an
 operation.
 
 ### Disabling and the exit flush
 
-With `Enabled = false`, messages are still stored, so a CAP instance with a retry processor sends them later, and every
-enqueue is reported as `Skipped` with `DisabledReason`. Nothing throws, except `publish-cap-message`, which refuses
-before storing. Use this when the broker is known to be unreachable from where the CLI runs.
+With `Enabled = false`, a publish through `ICapPublisher` never reaches CAP's storage: nothing is stored, so no deployed
+CAP instance sharing that storage (retry processor or delayed-message scheduler) can send it later. Each publish is
+reported as `Skipped` with `DisabledReason` and the topic including `TopicNamePrefix`. Nothing throws, except
+`publish-cap-message`, which fails with the reason. Use this when the CLI must not emit events, for example because the
+broker is unreachable from where it runs.
 
 `FlushTimeout` (default 5 seconds) bounds every wait the runtime adds. After each operation it waits that long for the
 operation's in-flight sends before attaching the report. When the host is disposed, it waits that long once more and

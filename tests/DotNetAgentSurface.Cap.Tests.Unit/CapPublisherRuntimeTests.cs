@@ -190,6 +190,71 @@ public sealed class CapPublisherRuntimeTests
     }
 
     [Fact]
+    public async Task Disabled_runtime_stores_nothing_so_no_retry_processor_can_send_it_later()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(
+            runtime: options =>
+            {
+                options.Enabled = false;
+                options.DisabledReason = "no broker configured";
+            },
+            capOptions: options => options.TopicNamePrefix = "dev");
+        var topic = $"orders.disabled-{Guid.NewGuid():N}";
+        var catalog = PublishingCatalog(async publisher =>
+        {
+            await publisher.PublishAsync(topic, new OrderCreated { OrderId = 20 });
+            await publisher.PublishDelayAsync(TimeSpan.FromMinutes(5), topic, new OrderCreated { OrderId = 21 });
+        });
+
+        var result = await CapTestHost.RunAsync(provider, catalog, PublishingOperation);
+
+        Assert.True(result.Succeeded, result.Error);
+        var skipped = Events(result).Pending;
+        Assert.Equal(2, skipped.Count);
+        Assert.All(skipped, item =>
+        {
+            Assert.Equal(CapPublishStatus.Skipped, item.Status);
+            Assert.Equal($"dev.{topic}", item.Topic);
+            Assert.Equal("no broker configured", item.Error);
+            Assert.False(string.IsNullOrEmpty(item.MessageId));
+        });
+        var stored = await provider.GetRequiredService<DotNetCore.CAP.Persistence.IDataStorage>().GetMonitoringApi()
+            .GetMessagesAsync(new DotNetCore.CAP.Monitoring.MessageQueryDto { MessageType = MessageType.Publish, CurrentPage = 0, PageSize = 50 });
+        Assert.DoesNotContain(stored.Items ?? [], message => message.Name.EndsWith(topic, StringComparison.Ordinal));
+        Assert.Empty(provider.GetRequiredService<RecordingTransport>().Sent);
+    }
+
+    [Fact]
+    public async Task Disabled_runtime_skips_a_transactional_publish_without_storing()
+    {
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.Enabled = false);
+        var topic = $"orders.disabled-{Guid.NewGuid():N}";
+        var dispatcher = provider.GetRequiredService<IDispatcher>();
+        var catalog = PublishingCatalog(async publisher =>
+        {
+            using var transaction = new UncommittedTransaction(dispatcher) { AutoCommit = false };
+            publisher.Transaction = transaction;
+            try
+            {
+                await publisher.PublishAsync(topic, new OrderCreated { OrderId = 22 });
+                await transaction.CommitAsync();
+            }
+            finally
+            {
+                publisher.Transaction = null;
+            }
+        });
+
+        var result = await CapTestHost.RunAsync(provider, catalog, PublishingOperation);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(CapPublishStatus.Skipped, Assert.Single(Events(result).Pending).Status);
+        var stored = await provider.GetRequiredService<DotNetCore.CAP.Persistence.IDataStorage>().GetMonitoringApi()
+            .GetMessagesAsync(new DotNetCore.CAP.Monitoring.MessageQueryDto { MessageType = MessageType.Publish, CurrentPage = 0, PageSize = 50 });
+        Assert.DoesNotContain(stored.Items ?? [], message => message.Name.EndsWith(topic, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Delayed_publish_is_reported_as_Scheduled_with_DelayedUntil()
     {
         await using var provider = CapTestHost.BuildPublisherProvider();

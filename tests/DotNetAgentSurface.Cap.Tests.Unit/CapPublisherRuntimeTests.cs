@@ -257,7 +257,8 @@ public sealed class CapPublisherRuntimeTests
     {
         using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
-        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeEndpoint = listener.LocalEndpoint);
+        var endpoint = listener.LocalEndpoint;
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeEndpoint = endpoint);
 
         var result = await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
 

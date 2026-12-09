@@ -78,9 +78,11 @@ public sealed class SideEffectsOutputTests
         return new OperationCommandLineAdapter(catalog, invoker, renderer);
     }
 
+    // ReSharper disable NotAccessedPositionalProperty.Local - read through JSON serialization
     private sealed record FakeEvent(string MessageId, string Topic);
 
     private sealed record FakeEvents(IReadOnlyList<FakeEvent> Published);
+    // ReSharper restore NotAccessedPositionalProperty.Local
 
     private sealed class EventsFilter : OperationInvocationFilter
     {
@@ -91,6 +93,7 @@ public sealed class SideEffectsOutputTests
             });
     }
 
+    // ReSharper disable UnusedMember.Local - invoked by name through OperationCatalog reflection
     private sealed class SideEffectOperations
     {
         [AgentOperation("person", "Returns an object")]
@@ -108,6 +111,7 @@ public sealed class SideEffectsOutputTests
         [AgentOperation("fail", "Fails")]
         public string Fail() => throw new OperationException("broken");
     }
+    // ReSharper restore UnusedMember.Local
 
     private sealed class SingleServiceProvider(object service) : IServiceProvider
     {

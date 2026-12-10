@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using Hangfire;
@@ -95,13 +94,13 @@ internal sealed class HangfireConsoleProgress
             using var document = JsonDocument.Parse(item);
             var root = document.RootElement;
             if (!root.TryGetProperty("p", out var value) || value.ValueKind != JsonValueKind.Number
-                || !root.TryGetProperty("s", out var id) || id.GetString() is not { } barId)
+                || !root.TryGetProperty("s", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { } barId)
             {
                 continue;
             }
 
-            var name = root.TryGetProperty("n", out var nameElement) ? nameElement.GetString() : null;
-            var offset = root.TryGetProperty("t", out var offsetElement) ? offsetElement.GetDouble() : 0;
+            var name = root.TryGetProperty("n", out var nameElement) && nameElement.ValueKind == JsonValueKind.String ? nameElement.GetString() : null;
+            var offset = root.TryGetProperty("t", out var offsetElement) && offsetElement.ValueKind == JsonValueKind.Number ? offsetElement.GetDouble() : 0;
             entries.Add((offset, barId, name, value.GetDouble()));
         }
 

@@ -5,11 +5,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>DotNetAgentSurface.SignalR</PackageId>
-    <Description>Exposes stable SignalR server-to-client send operations through a DotNetAgentSurface operation catalog.</Description>
+    <Description>Exposes stable SignalR server-to-client send operations and opt-in client-to-server hub calls through a DotNetAgentSurface operation catalog.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <ProjectReference Include="..\DotNetAgentSurface.Core\DotNetAgentSurface.Core.csproj" />
   </ItemGroup>
 
@@ -19,3 +20,5 @@
   </ItemGroup>
 
 </Project>
+
+

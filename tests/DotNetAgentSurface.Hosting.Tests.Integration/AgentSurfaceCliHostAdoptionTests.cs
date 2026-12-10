@@ -310,6 +310,32 @@ public sealed class AgentSurfaceCliHostAdoptionTests : IDisposable
             }
         }
     }
+    [Fact]
+    public async Task A_credential_value_that_looks_like_help_does_not_bypass_the_environment_guard()
+    {
+        Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Production");
+
+        var guarded = await RunAsync(["--token", "-h", "ping"], options =>
+        {
+            options.Credential = new() { Flag = "--token" };
+            options.Environment = Guard();
+        });
+
+        Assert.Equal(1, guarded.ExitCode);
+        Assert.False(AgentSurfaceCliHost.IsCatalogOnly(["--token", "-h", "ping"], null, [new CommandLineGlobalOption("--token")]));
+        Assert.True(AgentSurfaceCliHost.IsCatalogOnly(["--token", "x", "-h"], null, [new CommandLineGlobalOption("--token")]));
+    }
+
+    [Fact]
+    public async Task Service_filters_keep_an_ambient_scope_set_synchronously_in_the_invokers_context()
+    {
+        var services = new ServiceCollection().AddSingleton(new Ops()).AddSingleton<IOperationInvocationFilter, AmbientScopeFilter>().BuildServiceProvider();
+
+        var result = await RunAsync(["scope"], options => options.ResolveFiltersFromServices = true, () => services);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("scope=set", result.Output);
+    }
     private static AgentSurfaceCliEnvironmentGuard Guard()
     {
         var guard = new AgentSurfaceCliEnvironmentGuard { OverrideEnvironmentVariable = "TEST_CLI_ALLOW_PRODUCTION", PinEnvironment = false };
@@ -343,6 +369,17 @@ public sealed class AgentSurfaceCliHostAdoptionTests : IDisposable
 
     private static readonly OperationCatalog Catalog = OperationCatalog.Discover(typeof(Ops));
 
+    private sealed class AmbientScopeFilter : OperationInvocationFilter
+    {
+        public static readonly AsyncLocal<string?> Scope = new();
+
+        public override ValueTask OnInvokingAsync(OperationInvocationFilterContext context)
+        {
+            Scope.Value = "set";
+            return default;
+        }
+    }
+
     private sealed class RecordingFilter : OperationInvocationFilter
     {
         public List<string> Calls { get; } = [];
@@ -368,9 +405,13 @@ public sealed class AgentSurfaceCliHostAdoptionTests : IDisposable
         [AgentOperation("whoami", "Returns the credential")]
         public string WhoAmI(OperationInvocationContext context) => "credential=" + context.Credential;
 
+        [AgentOperation("scope", "Reports the ambient scope a filter set")]
+        public string Scope() => "scope=" + (AmbientScopeFilter.Scope.Value ?? "missing");
+
         [AgentOperation("bad", "Fails with a configuration error")]
         public string Bad() => throw new AgentSurfaceConfigurationException("bad operation");
     }
 }
+
 
 

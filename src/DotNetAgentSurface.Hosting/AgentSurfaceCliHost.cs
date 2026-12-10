@@ -216,22 +216,23 @@ public static class AgentSurfaceCliHost
     /// </summary>
     public static bool IsCatalogOnly(string[] args, IEnumerable<string>? extraCommands = null, IReadOnlyList<CommandLineGlobalOption>? globalOptions = null)
     {
-        if (args is null || args.Length == 0 || args.TakeWhile(static arg => arg != "--").Any(static arg => arg is "--help" or "-h"))
+        if (args is null || args.Length == 0)
         {
             return true;
         }
 
+        // A value consumed by a leading global flag (for example "--token -h") is not a help request, matching the adapter's dispatch.
         var start = OperationCommandLineAdapter.FindCommandStart(args, globalOptions);
-        if (start >= args.Length)
+        if (start >= args.Length || args[start] is "--help" or "-h")
         {
             return true;
         }
 
         var command = args[start..];
-        return SkillGeneratorCommand.CanHandle(command)
+        return command.TakeWhile(static arg => arg != "--").Any(static arg => arg is "--help" or "-h")
+            || SkillGeneratorCommand.CanHandle(command)
             || (extraCommands ?? []).Any(extra => string.Equals(extra, command[0], StringComparison.OrdinalIgnoreCase));
     }
-
     private static void ValidateOptions(AgentSurfaceCliHostOptions options)
     {
         if (options.Credential is { } credential && string.IsNullOrWhiteSpace(credential.Flag.TrimStart('-')))
@@ -441,18 +442,33 @@ public static class AgentSurfaceCliHost
     {
         private static readonly object ItemsKey = new();
 
-        public async ValueTask OnInvokingAsync(OperationInvocationFilterContext context)
+        // Not async on purpose: filters such as the CAP publisher set an AsyncLocal scope synchronously, and it must stay set in the invoker's execution context.
+        public ValueTask OnInvokingAsync(OperationInvocationFilterContext context)
         {
             var filters = services.GetService(typeof(IEnumerable<IOperationInvocationFilter>)) is IEnumerable<IOperationInvocationFilter> resolved
                 ? resolved.ToArray()
                 : [];
             context.Items[ItemsKey] = filters;
-            foreach (var filter in filters)
+            for (var index = 0; index < filters.Length; index++)
             {
-                await filter.OnInvokingAsync(context).ConfigureAwait(false);
+                var pending = filters[index].OnInvokingAsync(context);
+                if (!pending.IsCompletedSuccessfully)
+                {
+                    return EnterRemainingAsync(pending, filters, index + 1, context);
+                }
             }
+
+            return default;
         }
 
+        private static async ValueTask EnterRemainingAsync(ValueTask pending, IOperationInvocationFilter[] filters, int next, OperationInvocationFilterContext context)
+        {
+            await pending.ConfigureAwait(false);
+            for (var index = next; index < filters.Length; index++)
+            {
+                await filters[index].OnInvokingAsync(context).ConfigureAwait(false);
+            }
+        }
         public async ValueTask<OperationInvocationResult> OnInvokedAsync(OperationInvocationFilterContext context, OperationInvocationResult result)
         {
             foreach (var filter in Resolved(context).Reverse())
@@ -529,6 +545,7 @@ public static class AgentSurfaceCliHost
         }
     }
 }
+
 
 
 

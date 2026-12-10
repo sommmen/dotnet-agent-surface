@@ -7,7 +7,7 @@ namespace DotNetAgentSurface.Hosting.Tests.Integration;
 public sealed class SampleHostEndToEndTests
 {
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(60);
-    private static readonly string[] Commands = ["cli", "mcp", "cli-and-mcp", "hangfire", "hangfire-cli", "aspnetcore", "signalr"];
+    private static readonly string[] Commands = ["cli", "mcp", "cli-and-mcp", "hangfire", "hangfire-cli", "aspnetcore", "signalr", "run-async"];
 
     [Fact]
     public async Task Long_string_result_is_written_byte_identical_and_alone_on_stdout()
@@ -189,6 +189,75 @@ public sealed class SampleHostEndToEndTests
     }
 
     [Fact]
+    public async Task Run_async_help_and_generate_never_start_the_app_and_document_the_flags()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"agent-surface-run-async-{Guid.NewGuid():N}");
+        try
+        {
+            var help = await RunDispatcherAsync("run-async", "--help");
+            var generated = await RunDispatcherAsync("run-async", "generate", "--out-dir", directory);
+
+            Assert.Equal(0, help.ExitCode);
+            Assert.Equal(0, generated.ExitCode);
+            Assert.DoesNotContain("audit:", Encoding.UTF8.GetString(generated.StdOut));
+            var skill = await File.ReadAllTextAsync(Path.Combine(directory, "SKILL.md"), TestContext.Current.CancellationToken);
+            Assert.Contains("--token <token>", skill);
+            Assert.Contains("DAS_SAMPLE_TOKEN", skill);
+            Assert.Contains("--auto-login", skill);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Run_async_calls_the_hub_with_the_resolved_credential_and_exposes_only_the_typed_event()
+    {
+        var result = await RunDispatcherAsync("run-async", "--auto-login", "--output", "json", "signalr", "count-tasks");
+
+        Assert.Equal(0, result.ExitCode);
+        var stdout = Encoding.UTF8.GetString(result.StdOut);
+        Assert.Contains("\"Method\":\"CountTasks\"", stdout);
+        Assert.Contains("\"Name\":\"Progress\"", stdout);
+        Assert.DoesNotContain("not exposed", stdout);
+        Assert.Contains("\"audit\":\"count-tasks ran\"", stdout);
+    }
+
+    [Fact]
+    public async Task Run_async_routes_stays_catalog_only_after_a_credential_flag()
+    {
+        var result = await RunDispatcherAsync("run-async", "--token", "dev-token", "routes");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("count-tasks", Encoding.UTF8.GetString(result.StdOut));
+    }
+    [Fact]
+    public async Task Run_async_without_a_credential_is_rejected_by_the_hub()
+    {
+        var result = await RunDispatcherAsync("run-async", "signalr", "count-tasks");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("rejected the credentials", Encoding.UTF8.GetString(result.StdErr));
+    }
+
+    [Fact]
+    public async Task Run_async_guards_production_and_reports_auto_login_misuse_as_a_usage_error()
+    {
+        var production = await RunDispatcherAsync(new Dictionary<string, string> { ["DOTNET_ENVIRONMENT"] = "Production" }, "run-async", "tasks", "list-tasks");
+        var productionHelp = await RunDispatcherAsync(new Dictionary<string, string> { ["DOTNET_ENVIRONMENT"] = "Production" }, "run-async", "--help");
+        var staging = await RunDispatcherAsync(new Dictionary<string, string> { ["DOTNET_ENVIRONMENT"] = "Staging" }, "run-async", "--auto-login", "signalr", "count-tasks");
+
+        Assert.Equal(1, production.ExitCode);
+        Assert.Contains("Refusing to run against Production", Encoding.UTF8.GetString(production.StdErr));
+        Assert.Equal(0, productionHelp.ExitCode);
+        Assert.Equal(2, staging.ExitCode);
+        Assert.Contains("--auto-login only works in Development", Encoding.UTF8.GetString(staging.StdErr));
+    }
+    [Fact]
     public async Task No_arguments_and_help_list_every_command_and_exit_zero()
     {
         foreach (var args in new[] { Array.Empty<string>(), ["--help"], ["-h"] })
@@ -365,11 +434,19 @@ public sealed class SampleHostEndToEndTests
 
     private static Task<RunResult> RunAsync(params string[] args) => RunDispatcherAsync(["cli-and-mcp", .. args]);
 
-    private static async Task<RunResult> RunDispatcherAsync(params string[] args)
+    private static Task<RunResult> RunDispatcherAsync(params string[] args) => RunDispatcherAsync(new Dictionary<string, string>(), args);
+
+    private static async Task<RunResult> RunDispatcherAsync(IReadOnlyDictionary<string, string> environment, params string[] args)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(RunTimeout);
-        using var process = Process.Start(CreateStartInfo(args))!;
+        var startInfo = CreateStartInfo(args);
+        foreach (var (name, value) in environment)
+        {
+            startInfo.Environment[name] = value;
+        }
+
+        using var process = Process.Start(startInfo)!;
         using var killOnCancel = timeout.Token.Register(static state => KillTree((Process)state!), process);
         process.StandardInput.Close();
         var stdout = ReadAllAsync(process.StandardOutput.BaseStream);
@@ -428,3 +505,5 @@ public sealed class SampleHostEndToEndTests
 
     private sealed record RunResult(int ExitCode, byte[] StdOut, byte[] StdErr);
 }
+
+

@@ -228,6 +228,14 @@ public sealed class SampleHostEndToEndTests
     }
 
     [Fact]
+    public async Task Run_async_routes_stays_catalog_only_after_a_credential_flag()
+    {
+        var result = await RunDispatcherAsync("run-async", "--token", "dev-token", "routes");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("count-tasks", Encoding.UTF8.GetString(result.StdOut));
+    }
+    [Fact]
     public async Task Run_async_without_a_credential_is_rejected_by_the_hub()
     {
         var result = await RunDispatcherAsync("run-async", "signalr", "count-tasks");
@@ -497,4 +505,5 @@ public sealed class SampleHostEndToEndTests
 
     private sealed record RunResult(int ExitCode, byte[] StdOut, byte[] StdErr);
 }
+
 

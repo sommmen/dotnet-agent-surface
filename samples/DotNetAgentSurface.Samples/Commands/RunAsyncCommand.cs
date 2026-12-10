@@ -26,14 +26,16 @@ internal static class RunAsyncCommand
     public static Task<int> RunAsync(string[] args)
     {
         var accessor = new CliCredentialAccessor();
-
-        // Known before anything is built, so the shared app can be composed cheaply (never started) for catalog-only commands.
-        var tooling = AgentSurfaceCliHost.IsCatalogOnly(args, CatalogOnlyCommands);
+        var tooling = false;
         var app = new Lazy<WebApplication>(() => BuildApp(tooling));
 
         return AgentSurfaceCliHost.RunAsync(
             args,
-            _ => BuildCatalog(accessor, app),
+            context =>
+            {
+                tooling = context.IsCatalogOnly;
+                return BuildCatalog(accessor, app);
+            },
             _ => app.Value.Services,
             options =>
             {
@@ -41,14 +43,14 @@ internal static class RunAsyncCommand
                 options.SkillName = "tasktracker-run-async";
                 options.SkillDescription = "Manage the task tracker and call its hub through a CLI that never starts the app for help or skill generation.";
 
-                // Refuses Production unless overridden, before the catalog or the app are built.
+
                 options.Environment = new AgentSurfaceCliEnvironmentGuard { DefaultEnvironment = "Development", OverrideEnvironmentVariable = "DAS_SAMPLE_ALLOW_PRODUCTION" };
                 options.Environment.RefusedEnvironments.Add("Production");
 
-                // A consumer flag: stripped before commands are parsed and documented in the generated skill.
+
                 options.Flags.Add(new AgentSurfaceCliFlag("--auto-login", "Development only: use the sample's built-in development token"));
 
-                // flag > environment variable > resolver; the resolver runs only when an operation is about to run.
+
                 options.Credential = new AgentSurfaceCliCredentialOptions
                 {
                     Flag = "--token",
@@ -69,7 +71,7 @@ internal static class RunAsyncCommand
                     },
                 };
 
-                // Help, generate and check never build the app; these extra commands run an operation but only need the tooling composition.
+
                 options.CatalogOnlyCommands.AddRange(CatalogOnlyCommands);
                 options.ResolveFiltersFromServices = true;
                 options.DisposeServices = false;
@@ -83,7 +85,7 @@ internal static class RunAsyncCommand
             .Add("routes", "Lists the hub operations this CLI can call; runs against the tooling composition, which opens no listener.", () => new[] { "signalr count-tasks", "signalr watch-tasks" })
             .AddSignalRClientHub(
                 "tracker",
-                // Resolved when an operation runs: the lazy app (and its URL) is only touched then.
+
                 _ => new Uri(new Uri(app.Value.Urls.First()), "/hubs/tracker"),
                 hub =>
                 {
@@ -119,7 +121,6 @@ internal static class RunAsyncCommand
         app.UseAuthorization();
         app.MapHub<TrackerHub>("/hubs/tracker");
 
-        // Tooling mode composes the app without opening a listener.
         if (!tooling)
         {
             app.Start();
@@ -177,6 +178,7 @@ internal static class RunAsyncCommand
         }
     }
 }
+
 
 
 

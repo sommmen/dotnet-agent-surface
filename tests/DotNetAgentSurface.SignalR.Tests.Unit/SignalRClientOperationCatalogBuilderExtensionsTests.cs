@@ -217,6 +217,75 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
             });
     }
 
+    public sealed record DetailView(int Count);
+
+    [Fact]
+    public async Task Typed_caller_events_keep_only_the_members_of_the_type()
+    {
+        var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method => method.CaptureCallerEvent<DetailView>("Detail")));
+
+        var result = await InvokeAsync(catalog, "signalr-management-report", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        var value = Assert.IsType<SignalRClientInvocationResult<int>>(result.Value);
+        var captured = Assert.Single(value.Events);
+        Assert.Equal("Detail", captured.Name);
+        var json = captured.Arguments[0].GetRawText();
+        Assert.Equal("{\"count\":2}", json);
+        Assert.DoesNotContain("ssn-123", json);
+    }
+
+    [Fact]
+    public async Task Projected_caller_events_redact_and_reshape_and_can_drop_an_event()
+    {
+        var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method =>
+        {
+            method.CaptureCallerEvent("Detail", 1, arguments => arguments[0].ValueKind == System.Text.Json.JsonValueKind.Object
+                ? new { Size = arguments[0].GetProperty("count").GetInt32() }
+                : null);
+            method.CaptureCallerEvent("Pair", 2, arguments => new { Label = arguments[0].GetString(), Number = arguments[1].GetInt32() });
+        }));
+
+        var result = await InvokeAsync(catalog, "signalr-management-report", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        var value = Assert.IsType<SignalRClientInvocationResult<int>>(result.Value);
+        Assert.Equal(2, value.Events.Count);
+        Assert.Equal("{\"size\":2}", value.Events.Single(e => e.Name == "Detail").Arguments[0].GetRawText());
+        Assert.Equal("{\"label\":\"a\",\"number\":7}", value.Events.Single(e => e.Name == "Pair").Arguments[0].GetRawText());
+    }
+
+    [Fact]
+    public async Task A_slow_projection_still_finishes_before_the_call_returns()
+    {
+        var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method => method.CaptureCallerEvent("Pair", 2, arguments =>
+        {
+            Thread.Sleep(900);
+            return new { Label = arguments[0].GetString() };
+        })));
+
+        var result = await InvokeAsync(catalog, "signalr-management-report", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        var value = Assert.IsType<SignalRClientInvocationResult<int>>(result.Value);
+        Assert.Equal("{\"label\":\"a\"}", Assert.Single(value.Events).Arguments[0].GetRawText());
+    }
+    [Fact]
+    public async Task A_throwing_projection_or_a_payload_that_does_not_fit_the_type_never_fails_the_call()
+    {
+        var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method =>
+        {
+            method.CaptureCallerEvent<DetailView>("Detail");
+            method.CaptureCallerEvent("Pair", 2, _ => throw new InvalidOperationException("boom"));
+        }));
+
+        var result = await InvokeAsync(catalog, "signalr-management-report", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        var value = Assert.IsType<SignalRClientInvocationResult<int>>(result.Value);
+        var only = Assert.Single(value.Events);
+        Assert.Equal("{\"count\":2}", only.Arguments[0].GetRawText());
+    }
     [Fact]
     public void Configuration_errors_still_are_argument_exceptions()
     {
@@ -372,6 +441,14 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
 
         public Task Ping() => Task.CompletedTask;
 
+        public async Task<int> Report()
+        {
+            await Clients.Caller.SendAsync("Detail", new { Count = 2, Secret = "ssn-123" });
+            await Clients.Caller.SendAsync("Detail", "not an object");
+            await Clients.Caller.SendAsync("Pair", "a", 7);
+            return 1;
+        }
+
         public Task Fail() => throw new HubException("denied on purpose");
 
         public async Task Hang()
@@ -421,6 +498,8 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
         }
     }
 }
+
+
 
 
 

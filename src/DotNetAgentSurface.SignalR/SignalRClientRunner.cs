@@ -161,12 +161,33 @@ internal static class SignalRClientRunner
             })
             .Build();
 
-        foreach (var (name, argumentCount) in options.CallerEvents)
+        foreach (var (name, argumentCount, project) in options.CallerEvents)
         {
             var types = Enumerable.Repeat(typeof(JsonElement), argumentCount).ToArray();
             connection.On(name, types, arguments =>
             {
-                events.Add(name, arguments.Cast<JsonElement>().ToArray());
+                events.Arrived();
+                try
+                {
+                    var raw = arguments.Cast<JsonElement>().ToArray();
+                    if (project is null)
+                    {
+                        events.Add(name, raw);
+                    }
+                    else if (project(raw) is { } projected)
+                    {
+                        events.Add(name, projected);
+                    }
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidCastException or ArgumentException or NotSupportedException or InvalidOperationException)
+                {
+                    // A payload that does not fit the projection must not fail the call.
+                }
+                finally
+                {
+                    events.Completed();
+                }
+
                 return Task.CompletedTask;
             });
         }
@@ -262,10 +283,19 @@ internal static class SignalRClientRunner
         private readonly Lock _gate = new();
         private bool _truncated;
         private int _seen;
+        private int _inFlight;
+
+        // Counted when an event arrives, before its projection runs, so settling cannot return while one is still being projected.
+        public void Arrived()
+        {
+            Interlocked.Increment(ref _seen);
+            Interlocked.Increment(ref _inFlight);
+        }
+
+        public void Completed() => Interlocked.Decrement(ref _inFlight);
 
         public void Add(string name, JsonElement[] arguments)
         {
-            Interlocked.Increment(ref _seen);
             lock (_gate)
             {
                 if (_events.Count >= limit)
@@ -292,12 +322,18 @@ internal static class SignalRClientRunner
             {
                 await Task.Delay(30, cancellationToken).ConfigureAwait(false);
                 var current = Volatile.Read(ref _seen);
-                if (current == last)
+                if (current == last && Volatile.Read(ref _inFlight) == 0)
                 {
                     return;
                 }
 
                 last = current;
+            }
+
+            // The settle window passed with a projection still running: give it the rest of the call's own budget.
+            while (Volatile.Read(ref _inFlight) > 0)
+            {
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -333,6 +369,9 @@ internal static class SignalRClientRunner
         }
     }
 }
+
+
+
 
 
 

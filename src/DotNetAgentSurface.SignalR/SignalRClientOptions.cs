@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DotNetAgentSurface.Core;
 using Microsoft.AspNetCore.Http.Connections.Client;
 
@@ -35,7 +36,9 @@ public sealed class SignalRClientHubOptions
 /// <summary>Configures one registered hub method operation.</summary>
 public class SignalRClientMethodOptions
 {
-    private readonly List<(string Name, int ArgumentCount)> _callerEvents = [];
+    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web);
+
+    private readonly List<(string Name, int ArgumentCount, Func<JsonElement[], JsonElement[]?>? Project)> _callerEvents = [];
 
     /// <summary>Gets or sets the operation name. Defaults to <c>signalr-{hub}-{method}</c> in kebab-case.</summary>
     public string? OperationName { get; set; }
@@ -52,7 +55,7 @@ public class SignalRClientMethodOptions
     /// <summary>Gets or sets a hook for the remaining registration metadata, such as examples or invocation policies.</summary>
     public Action<OperationRegistrationOptions>? ConfigureOperation { get; set; }
 
-    internal IReadOnlyList<(string Name, int ArgumentCount)> CallerEvents => _callerEvents;
+    internal IReadOnlyList<(string Name, int ArgumentCount, Func<JsonElement[], JsonElement[]?>? Project)> CallerEvents => _callerEvents;
 
     /// <summary>Gets or sets how many caller events are kept before further ones are dropped. Defaults to 100.</summary>
     public int MaxCapturedEvents { get; set; } = 100;
@@ -67,7 +70,40 @@ public class SignalRClientMethodOptions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         ArgumentOutOfRangeException.ThrowIfNegative(argumentCount);
-        _callerEvents.Add((eventName, argumentCount));
+        _callerEvents.Add((eventName, argumentCount, null));
+    }
+
+    /// <summary>
+    /// Captures a caller event whose single argument is read as <typeparamref name="T"/>, so only the members of
+    /// <typeparamref name="T"/> reach the result and anything else the hub sent is dropped. Use a narrow type to expose a
+    /// callback-style hub method without leaking the raw payload. The captured event carries one argument: <typeparamref name="T"/>
+    /// serialized with web defaults (camel-case). An event that cannot be read as <typeparamref name="T"/> is not captured.
+    /// </summary>
+    /// <typeparam name="T">The shape to keep.</typeparam>
+    /// <param name="eventName">The client method name.</param>
+    public void CaptureCallerEvent<T>(string eventName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        _callerEvents.Add((eventName, 1, arguments =>
+            [JsonSerializer.SerializeToElement(arguments[0].Deserialize<T>(EventJson), EventJson)]));
+    }
+
+    /// <summary>
+    /// Captures a caller event through a projection, for example to redact or reshape the payload. The projection receives the
+    /// raw arguments and returns the value to keep, which is serialized with web defaults into the single argument of the
+    /// captured event; return <see langword="null"/> to drop the event. An event whose projection throws is not captured, so
+    /// a projection never fails the call.
+    /// </summary>
+    /// <param name="eventName">The client method name.</param>
+    /// <param name="argumentCount">The number of arguments the hub sends with it.</param>
+    /// <param name="project">Maps the raw arguments to the value to keep.</param>
+    public void CaptureCallerEvent(string eventName, int argumentCount, Func<JsonElement[], object?> project)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        ArgumentOutOfRangeException.ThrowIfNegative(argumentCount);
+        ArgumentNullException.ThrowIfNull(project);
+        _callerEvents.Add((eventName, argumentCount, arguments =>
+            project(arguments) is { } projected ? [JsonSerializer.SerializeToElement(projected, EventJson)] : null));
     }
 }
 
@@ -77,4 +113,5 @@ public sealed class SignalRClientStreamOptions : SignalRClientMethodOptions
     /// <summary>Gets or sets how many items are collected before the stream is cancelled. Defaults to 100.</summary>
     public int MaxItems { get; set; } = 100;
 }
+
 

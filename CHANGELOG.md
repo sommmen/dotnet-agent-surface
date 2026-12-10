@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (DotNetAgentSurface.CommandLine build targets)
+
+- New `AgentSurfaceSkillCheckSeverity` MSBuild property (`error` default, or `warning`) for the opt-in `AgentSurfaceSkillCheck` ([#156](https://github.com/sommmen/dotnet-agent-surface/issues/156)). `error` keeps today's behaviour (a stale skill fails the build); `warning` reports it as build warning `DAS003` so `dotnet run -- generate` still works with the check on. Any other value fails the build with error `DAS002`. A failing check under `error` now also prints error `DAS003` naming the escape hatches `-p:AgentSurfaceSkillGenerate=true` and `-p:AgentSurfaceSkillCheck=false`. The exit code of a failing build is unchanged, but the build log gains the `DAS003` error line. See [docs/development/skill-generation.md](docs/development/skill-generation.md#troubleshooting-a-stale-skill-blocks-generate).
+
 ### Added (DotNetAgentSurface.Hosting)
 
 - New `AgentSurfaceCliHost.RunAsync(args, catalog, Func<IServiceProvider>, configure)` ([#158](https://github.com/sommmen/dotnet-agent-surface/issues/158)) hosts a catalog as a CLI for an application that owns its composition root. The service factory runs at most once and only when an operation runs, so help, `generate`, `check` and `skill` never build the graph. TOON is the default renderer, results go to standard output and errors to standard error, other `Console.Out` writes during the run go to standard error, `DangerousOperationConfirmationPolicy` is applied, Ctrl+C cancels the operations, and the created provider is disposed unless `DisposeServices` is `false`. The Cli and Hangfire.Cli samples use it, so the Hangfire sample now prints TOON.

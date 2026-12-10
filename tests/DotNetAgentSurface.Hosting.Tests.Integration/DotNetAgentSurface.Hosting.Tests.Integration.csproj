@@ -37,6 +37,22 @@
       <_Parameter1>TaskTrackerSkillSnapshotPath</_Parameter1>
       <_Parameter2>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'samples', 'DotNetAgentSurface.Samples.Cli', 'skill'))</_Parameter2>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RepositoryRoot</_Parameter1>
+      <_Parameter2>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Configuration</_Parameter1>
+      <_Parameter2>$(Configuration)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UseLowestSupportedDependencies</_Parameter1>
+      <_Parameter2>$(UseLowestSupportedDependencies)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>NuGetAudit</_Parameter1>
+      <_Parameter2>$(NuGetAudit)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
 </Project>

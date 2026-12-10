@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Cap\DotNetAgentSurface.Cap.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.Cap.RabbitMq\DotNetAgentSurface.Cap.RabbitMq.csproj" />
   </ItemGroup>
 
 </Project>

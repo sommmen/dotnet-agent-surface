@@ -128,8 +128,27 @@ To detect an unreachable broker without waiting for a send to fail, set `ProbeEn
 `new DnsEndPoint("rabbitmq.example", 5672)`). Before the first publish, the runtime opens one TCP connection to it,
 bounded by `ProbeTimeout` (default 2 seconds). When that fails, the runtime behaves as disabled for the rest of the
 process: nothing is stored or sent, and each publish is `Skipped`, its reason being `DisabledReason` when set or else the
-probe failure (for example `the broker at 127.0.0.1:5999 is unreachable: ...`). The probe checks only that the port
-accepts connections; wrong credentials or a missing vhost still surface as `Failed`.
+probe failure (for example `the broker at 127.0.0.1:5999 is unreachable: ...`). The TCP probe checks only that the port
+accepts connections.
+
+To catch wrong credentials or a missing virtual host before sending, add the optional `DotNetAgentSurface.Cap.RabbitMq`
+package and call `options.UseRabbitMqProbe(new Uri("amqp://user:password@host:5672/vhost"))` (or pass a `ConnectionFactory`).
+It sets `ProbeAsync`, which runs after the TCP probe (or alone without a `ProbeEndpoint`), opens one real AMQP connection
+(handshake, authentication, virtual host) and closes it. The whole probe is bounded by `ProbeTimeout`; a failure, a hang or an
+exception disables the runtime exactly like an unreachable port, with a one-line reason such as `the broker at host:5672
+refused the credentials` or `... refused virtual host 'vhost' (it does not exist or the user may not use it)`. The reason never
+contains the user, the password or the URI. `ProbeAsync` is a plain `Func<CancellationToken, Task<string?>>`, so another
+broker can supply its own probe without the RabbitMQ package.
+
+### Matching the real application's consumer groups
+
+A CLI's `list-cap-consumers` and `run-cap-consumer` derive consumer groups from CAP's `DefaultGroupName`, which CAP builds
+from the entry assembly of the *running process*, so a CLI would report `cap.queue.<cli-name>` instead of the real
+application's group. `services.ConfigureAgentSurfaceCapApplication("Contoso.Orders")` makes the default group
+`cap.queue.contoso.orders` (CAP's own convention), and `ConfigureAgentSurfaceCapApplication("Contoso.Orders", "orders-workers")`
+sets the group name explicitly. It is a post-configuration, so it wins over whatever `AddCap` computed, in any call order.
+`TopicNamePrefix`, `GroupNamePrefix` and `Version` stay whatever the CAP options say, so set them to the real application's
+values as well.
 
 `FlushTimeout` (default 5 seconds) bounds every wait the runtime adds. After each operation it waits that long for the
 operation's in-flight sends before attaching the report. When the host is disposed, it waits that long once more and

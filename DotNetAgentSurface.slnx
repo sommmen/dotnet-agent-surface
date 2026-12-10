@@ -8,6 +8,7 @@
     <Project Path="src/DotNetAgentSurface.Hangfire/DotNetAgentSurface.Hangfire.csproj" />
     <Project Path="src/DotNetAgentSurface.SignalR/DotNetAgentSurface.SignalR.csproj" />
     <Project Path="src/DotNetAgentSurface.Cap/DotNetAgentSurface.Cap.csproj" />
+    <Project Path="src/DotNetAgentSurface.Cap.RabbitMq/DotNetAgentSurface.Cap.RabbitMq.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/DotNetAgentSurface.Samples/DotNetAgentSurface.Samples.csproj" />

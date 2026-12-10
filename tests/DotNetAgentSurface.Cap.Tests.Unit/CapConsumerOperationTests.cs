@@ -223,6 +223,41 @@ public sealed class CapConsumerOperationTests
     }
 
     [Fact]
+    public async Task The_configured_application_name_sets_the_default_group_of_listed_and_run_consumers()
+    {
+        using var provider = CapTestHost.BuildProvider(
+            services => services.ConfigureAgentSurfaceCapApplication("Contoso.Orders"),
+            capOptions: options => options.TopicNamePrefix = "prod");
+        var catalog = BuildCatalog();
+
+        var result = await CapTestHost.RunAsync(provider, catalog, "run-cap-consumer-orders-created", new { payload = new { orderId = 4 } });
+
+        var run = Assert.IsType<CapConsumerRunResult>(result.Value);
+        Assert.Equal("cap.queue.contoso.orders.v1", run.Group);
+        Assert.Equal("prod.orders.created", run.Topic);
+    }
+
+    [Fact]
+    public async Task An_explicit_default_group_beats_the_derived_one_and_wins_over_AddCap_order()
+    {
+        using var provider = CapTestHost.BuildProvider(
+            services => services.ConfigureAgentSurfaceCapApplication("Contoso.Orders", "orders-workers"),
+            capOptions: options => options.DefaultGroupName = "set-by-the-cli-host");
+        var catalog = new OperationCatalogBuilder().AddCapConsumerRunnerOperations().Build();
+
+        var result = await CapTestHost.RunAsync(provider, catalog, "list-cap-consumers");
+
+        var consumers = Assert.IsAssignableFrom<IReadOnlyList<CapConsumerInfo>>(result.Value);
+        Assert.Contains(consumers, consumer => consumer.Group.StartsWith("orders-workers.", StringComparison.Ordinal));
+        Assert.DoesNotContain(consumers, consumer => consumer.Group.Contains("set-by-the-cli-host", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_empty_application_name_is_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => new ServiceCollection().ConfigureAgentSurfaceCapApplication(" "));
+    }
+    [Fact]
     public async Task Running_a_consumer_without_a_payload_parameter_runs_the_handler()
     {
         using var provider = CapTestHost.BuildProvider();
@@ -465,3 +500,4 @@ public sealed class CapConsumerOperationTests
         Assert.Equal("orders.created", Assert.Single(publisher.Published).Name);
     }
 }
+

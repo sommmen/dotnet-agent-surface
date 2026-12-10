@@ -22,6 +22,7 @@
     <MinHangfireCoreVersion>1.8.0</MinHangfireCoreVersion>
     <MinAspNetCoreSignalRClientVersion>10.0.0</MinAspNetCoreSignalRClientVersion>
     <MinDotNetCoreCapVersion>10.0.0</MinDotNetCoreCapVersion>
+    <MinRabbitMqClientVersion>7.2.0</MinRabbitMqClientVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,6 +50,7 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
     <PackageVersion Include="Savorboard.CAP.InMemoryMessageQueue" Version="$(MinDotNetCoreCapVersion)" />
+    <PackageVersion Include="RabbitMQ.Client" Version="$(MinRabbitMqClientVersion)" />
     <PackageVersion Include="PolySharp" Version="1.17.1" />
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />

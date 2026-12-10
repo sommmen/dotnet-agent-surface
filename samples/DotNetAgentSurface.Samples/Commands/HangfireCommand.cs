@@ -87,9 +87,16 @@ internal static class HangfireCommand
         Console.WriteLine("Listing recurring jobs currently in storage...");
         var list = catalog.Operations.Single(operation => operation.Name == "list-recurring-hangfire");
         var listResult = await invoker.InvokeAsync(list);
-        foreach (var job in (IReadOnlyList<RecurringHangfireJobInfo>)listResult.Value!)
+        if (listResult.Succeeded)
         {
-            Console.WriteLine($"  - {job.JobId}: {job.JobType}.{job.Method} ({job.Cron})");
+            foreach (var job in (IReadOnlyList<RecurringHangfireJobInfo>)listResult.Value!)
+            {
+                Console.WriteLine($"  - {job.JobId}: {job.JobType}.{job.Method} ({job.Cron})");
+            }
+        }
+        else
+        {
+            Console.WriteLine($"  Failed: {listResult.Error}");
         }
 
         Console.WriteLine();
@@ -117,8 +124,15 @@ internal static class HangfireCommand
         Console.WriteLine();
         Console.WriteLine("Requesting an unknown job id (rejected without ever calling Hangfire)...");
         result = await invoker.InvokeAsync(trigger, TriggerInputs.JobId("does-not-exist"));
-        var unknownTrigger = (TriggerRecurringHangfireResult)result.Value!;
-        Console.WriteLine($"  Status: {unknownTrigger.Status}.");
+        if (result.Succeeded)
+        {
+            var unknownTrigger = (TriggerRecurringHangfireResult)result.Value!;
+            Console.WriteLine($"  Status: {unknownTrigger.Status}.");
+        }
+        else
+        {
+            Console.WriteLine($"  Failed: {result.Error}");
+        }
 
         // The isolated execution model is an explicit opt-in for short-lived CLI/local scenarios: it creates a
         // separate in-memory Hangfire storage/server, enqueues the job through Hangfire's normal activation

@@ -256,6 +256,21 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
     }
 
     [Fact]
+    public async Task A_slow_projection_still_finishes_before_the_call_returns()
+    {
+        var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method => method.CaptureCallerEvent("Pair", 2, arguments =>
+        {
+            Thread.Sleep(900);
+            return new { Label = arguments[0].GetString() };
+        })));
+
+        var result = await InvokeAsync(catalog, "signalr-management-report", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+        var value = Assert.IsType<SignalRClientInvocationResult<int>>(result.Value);
+        Assert.Equal("{\"label\":\"a\"}", Assert.Single(value.Events).Arguments[0].GetRawText());
+    }
+    [Fact]
     public async Task A_throwing_projection_or_a_payload_that_does_not_fit_the_type_never_fails_the_call()
     {
         var catalog = Catalog(ValidToken, hub => hub.Invoke<int>("Report", method =>
@@ -483,6 +498,7 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
         }
     }
 }
+
 
 
 

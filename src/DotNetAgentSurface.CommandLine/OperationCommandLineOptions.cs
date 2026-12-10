@@ -44,6 +44,14 @@ public sealed class OperationCommandLineOptions
     /// </summary>
     public Func<OperationDescriptor, object, string?>? ResultRenderer { get; set; }
 
+    /// <summary>
+    /// Gets or sets a hook that runs once the command line has been parsed and validated and an operation is about to be
+    /// invoked, never for help or usage errors. It receives the context the adapter was created with and returns the context
+    /// to invoke with, so a host can resolve a credential only when an operation really runs.
+    /// </summary>
+    public Func<OperationInvocationContext?, CancellationToken, ValueTask<OperationInvocationContext?>>? InvocationContextResolver { get; set; }
+
     /// <summary>Gets or sets the reader used for <c>-</c> (standard input) values. Defaults to <see cref="Console.In"/>.</summary>
     public TextReader? Input { get; set; }
 }
+

@@ -54,7 +54,7 @@ public sealed class DefaultOperationExceptionMapper : IOperationExceptionMapper
             return OperationInvocationResult.Cancelled();
         }
 
-        if (exception is OperationUsageException)
+        if (exception is OperationUsageException or AgentSurfaceConfigurationException)
         {
             return OperationInvocationResult.UsageFailure(exception.Message);
         }
@@ -95,3 +95,4 @@ public sealed class DefaultOperationExceptionMapper : IOperationExceptionMapper
         return false;
     }
 }
+

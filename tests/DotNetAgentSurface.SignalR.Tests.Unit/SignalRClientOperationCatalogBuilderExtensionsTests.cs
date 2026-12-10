@@ -192,14 +192,14 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
     [InlineData("ftp://127.0.0.1/hub")]
     public void Unsafe_endpoints_are_rejected(string url)
     {
-        Assert.Throws<ArgumentException>(() => new OperationCatalogBuilder()
+        Assert.Throws<AgentSurfaceConfigurationException>(() => new OperationCatalogBuilder()
             .AddSignalRClientHub("management", new Uri(url), hub => hub.Invoke<object>("Ping")));
     }
 
     [Fact]
     public void Non_loopback_requires_opt_in_and_https()
     {
-        Assert.Throws<ArgumentException>(() => new OperationCatalogBuilder().AddSignalRClientHub(
+        Assert.Throws<AgentSurfaceConfigurationException>(() => new OperationCatalogBuilder().AddSignalRClientHub(
             "management",
             new Uri("http://example.com/hub"),
             hub =>
@@ -218,11 +218,69 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
     }
 
     [Fact]
+    public void Configuration_errors_still_are_argument_exceptions()
+    {
+        Assert.IsAssignableFrom<ArgumentException>(Assert.Throws<AgentSurfaceConfigurationException>(() => new OperationCatalogBuilder()
+            .AddSignalRClientHub("management", new Uri("http://example.com/hub"), hub => hub.Invoke<object>("Ping"))));
+    }
+
+    [Fact]
+    public async Task A_url_factory_is_resolved_when_the_call_runs_and_a_bad_url_is_a_usage_error()
+    {
+        var resolved = 0;
+        var catalog = new OperationCatalogBuilder()
+            .AddSignalRClientHub("management", _ => { resolved++; return new Uri("http://example.com/hub"); }, hub => hub.Invoke<object>("Ping"))
+            .Build();
+        Assert.Equal(0, resolved);
+
+        var result = await InvokeAsync(catalog, "signalr-management-ping", [], TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.IsUsageError);
+        Assert.Contains("loopback", result.Error);
+        Assert.Equal(1, resolved);
+    }
+
+    [Fact]
+    public async Task A_url_factory_reaches_the_real_hub()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .AddSignalRClientHub("management", _ => _hubUrl, hub =>
+            {
+                hub.Options.ConfigureConnection = (connection, _) => connection.AccessTokenProvider = () => Task.FromResult<string?>(ValidToken);
+                hub.Invoke<object>("Ping");
+            })
+            .Build();
+
+        var result = await InvokeAsync(catalog, "signalr-management-ping", [], TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.Error);
+    }
+
+    [Fact]
+    public async Task A_refused_connection_names_the_category_and_not_the_url()
+    {
+        var port = System.Net.Sockets.TcpListener.Create(0);
+        port.Start();
+        var closed = ((System.Net.IPEndPoint)port.LocalEndpoint).Port;
+        port.Stop();
+        var catalog = new OperationCatalogBuilder()
+            .AddSignalRClientHub("management", new Uri($"http://127.0.0.1:{closed}/hubs/management"), hub => hub.Invoke<object>("Ping"))
+            .Build();
+
+        var result = await InvokeAsync(catalog, "signalr-management-ping", [], TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("connection refused", result.Error);
+        Assert.DoesNotContain(closed.ToString(), result.Error);
+    }
+
+    [Fact]
     public void Hubs_need_a_valid_name_and_at_least_one_method()
     {
         var url = new Uri("http://localhost/hub");
-        Assert.Throws<ArgumentException>(() => new OperationCatalogBuilder().AddSignalRClientHub("bad name", url, hub => hub.Invoke<object>("Ping")));
-        Assert.Throws<InvalidOperationException>(() => new OperationCatalogBuilder().AddSignalRClientHub("management", url, _ => { }));
+        Assert.Throws<AgentSurfaceConfigurationException>(() => new OperationCatalogBuilder().AddSignalRClientHub("bad name", url, hub => hub.Invoke<object>("Ping")));
+        Assert.Throws<AgentSurfaceConfigurationException>(() => new OperationCatalogBuilder().AddSignalRClientHub("management", url, _ => { }));
     }
 
     private OperationCatalog Catalog(string? token, Action<SignalRClientHubBuilder> configure) =>
@@ -363,6 +421,7 @@ public sealed class SignalRClientOperationCatalogBuilderExtensionsTests : IAsync
         }
     }
 }
+
 
 
 

@@ -100,6 +100,10 @@ public sealed class OperationCommandLineAdapter
         {
             return CommandLineExecutionResult.Failure(exception.Message, 2);
         }
+        catch (AgentSurfaceConfigurationException exception)
+        {
+            return CommandLineExecutionResult.Failure(exception.Message, 2);
+        }
         catch (OperationCanceledException)
         {
             return CommandLineExecutionResult.Failure("Operation was cancelled.", 130);
@@ -388,12 +392,18 @@ public sealed class OperationCommandLineAdapter
             : state.Confirm
                 ? OperationConfirmation.Confirmed
                 : OperationConfirmation.None;
+        var context = invocationContext ?? _invocationContext;
+        if (_options.InvocationContextResolver is { } resolveContext)
+        {
+            context = await resolveContext(context, cancellationToken).ConfigureAwait(false);
+        }
+
         var invocation = await _invoker.InvokeAsync(
             operation,
             inputs,
             cancellationToken,
             confirmation,
-            WithSurface(invocationContext ?? _invocationContext, state.OutputFormat, state.Headers)).ConfigureAwait(false);
+            WithSurface(context, state.OutputFormat, state.Headers)).ConfigureAwait(false);
 
         if (!invocation.Succeeded)
         {
@@ -1382,3 +1392,4 @@ public sealed class OperationCommandLineAdapter
         public Dictionary<string, CommandNode> Categories { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }
+

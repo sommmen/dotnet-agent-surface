@@ -25,3 +25,57 @@ It is also exposed as an MCP tool named `find-customer` and an entry in generate
 
 An application that owns its composition root can call `AgentSurfaceCliHost.RunAsync(args, catalog, () => app.Services)` from `DotNetAgentSurface.Hosting` instead of wiring an adapter by hand. The factory is invoked lazily and at most once; the options set the skill name, description, executable name, output directory, renderer, extra policies and whether the created provider is disposed (`DisposeServices`, default `true`; set it to `false` when the caller owns the provider).
 
+### Adopting `RunAsync` without starting the application
+
+A tool that turns an existing application into an agent CLI usually needs more than a lazy provider. The second `RunAsync` overload takes factories that receive an `AgentSurfaceCliContext` (`Args` with the consumer flags removed, `IsCatalogOnly`, `Environment`, `Flags`) and is configured through opt-in options, so help, `generate`, `check` and `skill` still never build the application graph:
+
+```csharp
+var accessor = new CliCredentialAccessor();           // hand it to a SignalR hub's AccessTokenProvider
+return await AgentSurfaceCliHost.RunAsync(args,
+    context => BuildCatalog(context.IsCatalogOnly),   // cheap tooling graph for catalog-only commands
+    context => BuildApp().Services,                   // lazy, once, only when an operation runs
+    options =>
+    {
+        options.ExecutableName = "mytool";
+        options.Environment = new AgentSurfaceCliEnvironmentGuard
+        {
+            RefusedEnvironments = { "Production" },
+            OverrideEnvironmentVariable = "MYTOOL_ALLOW_PRODUCTION",
+        };
+        options.Flags.Add(new("--auto-login", "Development only: sign in as the seeded user"));
+        options.OnFlagsParsed = context => { if (context.Flags.Has("--auto-login")) Environment.SetEnvironmentVariable("AUTOLOGIN", "true"); };
+        options.Credential = new()
+        {
+            Flag = "--token", ValueName = "jwt", EnvironmentVariable = "MYTOOL_TOKEN", Description = "Bearer token",
+            Accessor = accessor,
+            Resolver = async (context, cancellationToken) => await MintDevTokenAsync(context.Services, cancellationToken),
+        };
+        options.CatalogOnlyCommands.Add("routes");
+        options.ResolveFiltersFromServices = true;
+    });
+```
+
+- **Environment guard** (`Environment`): reads `DOTNET_ENVIRONMENT`, then `ASPNETCORE_ENVIRONMENT`, then `DefaultEnvironment` (`Production`). An environment that equals or starts with a refused name exits 1 with one line before the catalog or services are built, unless the override variable is `true`. Catalog-only commands are not guarded unless `GuardCatalogOnlyCommands` is set. `PinEnvironment` (default on) writes the resolved name to both variables.
+- **Consumer flags** (`Flags`): removed from the arguments before commands are parsed, listed in the generated skill's global options, and readable through `Flags.Has`/`Flags.Get` in `OnFlagsParsed`, the factories and the credential resolver. `OnFlagsParsed` runs before the catalog is built, so it can set configuration the application reads while building.
+- **Credential** (`Credential`): the flag beats the environment variable, which beats the optional `Resolver`. The resolver runs only when an operation is about to run, never for help or usage errors. The result flows into `OperationInvocationContext.Credential` and the `CliCredentialAccessor` before the operation runs, and the flag, environment variable and description are listed in the generated skill. The host never forges an identity: whatever the credential authenticates is decided by the service that receives it.
+- **Filters** (`ResolveFiltersFromServices`): every `IOperationInvocationFilter` registered in the application is resolved from the lazy provider when an operation runs, so a filter such as the CAP publisher's side-effect reporter works without building the host for help or `generate`.
+- **Catalog-only detection**: `AgentSurfaceCliHost.IsCatalogOnly(args, extraCommands, globalOptions)` is true for no arguments, `--help`/`-h`, `generate`, `check`, `skill generate|check` and the declared extra commands, so a consumer can choose a cheap composition before `RunAsync`.
+- **Configuration errors**: an `AgentSurfaceConfigurationException` (an `ArgumentException`) thrown by a factory, `OnFlagsParsed`, the credential resolver or an operation exits 2 with its message on one line. `AddSignalRClientHub` throws it for a bad hub name, URL or an empty hub; the overload that takes a `Func<IServiceProvider, Uri>` defers the URL check until the operation runs.
+
+#### Sharing one lazily built application between the catalog and the services
+
+A catalog that needs the application (for example to list ASP.NET Core API Explorer routes) and the services factory must see the same instance. `RunAsync` never builds anything itself, so share one `Lazy<T>` between the two factories:
+
+```csharp
+var app = new Lazy<WebApplication>(() => BuildApp());
+return await AgentSurfaceCliHost.RunAsync(args,
+    context => BuildCatalog(context.IsCatalogOnly ? null : app.Value),   // catalog-only commands never touch `app`
+    _ => app.Value.Services,                                              // the very same instance
+    options => { options.CatalogOnlyCommands.Add("routes"); /* ... */ });
+```
+
+Help, `generate`, `check` and `skill` build neither the application nor run the credential resolver, which runs only just before an operation executes (after the services factory has produced the provider it receives). Commands that need the catalog but no secrets can build a cheap tooling application through `context.IsCatalogOnly`. A `Lazy<T>` built inside the catalog factory is the same one the services factory returns, so the application is built once per process. `SkillName`, `SkillDescription`, `ExecutableName` and `SkillGlobalOptions` all flow into `generate`; the credential flag, its environment variable and the consumer flags are listed there automatically, and `SkillGlobalOptions` adds more.
+#### One process for many calls
+
+Each CLI run pays the application's startup cost. A long-running companion is the next step and is not part of `RunAsync`: host the same catalog with `DotNetAgentSurface.Mcp` over stdio (`myserver` already does this through `AgentSurfaceApplication`), or add a small `serve` verb that reads one JSON line per call (`{"operation":"...","inputs":{...}}`) and writes one result line, reusing the lazy provider and the same invoker, policies and filters. Credentials would still be per call, resolved by the same flag, environment and resolver chain, so a stale token never outlives its call.
+

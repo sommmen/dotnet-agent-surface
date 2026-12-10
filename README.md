@@ -70,7 +70,7 @@ myapp-cli customers find-customer --email customer@example.com
 
 It is also exposed as the MCP tool `find-customer` and as an entry in the generated skill documentation. Nested categories extend the chain (`projects archived list`); an operation without a category stays at the root. See [CLI output, flags and hosting](docs/cli-usage.md) for output formats (TOON by default, `--output json`), flag syntax and exit codes.
 
-To keep a committed skill directory current, a host that references `DotNetAgentSurface.CommandLine` can opt in to an after-build check with `-p:AgentSurfaceSkillCheck=true` (or regeneration with `-p:AgentSurfaceSkillGenerate=true`); nothing runs by default. See [skill generation](docs/development/skill-generation.md#generator-command-diagnostics-and-msbuild-integration).
+To keep a committed skill directory current, a host that references `DotNetAgentSurface.CommandLine` can opt in to an after-build check with `-p:AgentSurfaceSkillCheck=true` (or regeneration with `-p:AgentSurfaceSkillGenerate=true`); nothing runs by default. A stale skill fails that build, which also blocks `dotnet run -- generate`; the [troubleshooting note](docs/development/skill-generation.md#troubleshooting-a-stale-skill-blocks-generate) lists the escape hatches (`-p:AgentSurfaceSkillCheck=false`, `-p:AgentSurfaceSkillGenerate=true`) and the `AgentSurfaceSkillCheckSeverity=warning` option. See [skill generation](docs/development/skill-generation.md#generator-command-diagnostics-and-msbuild-integration).
 
 A consuming application can build separate host processes and generated documentation from one shared automation assembly:
 

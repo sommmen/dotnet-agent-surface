@@ -57,31 +57,51 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
     private static string? Probe(CapPublisherRuntimeOptions options)
     {
-        if (options is not { Enabled: true, ProbeEndpoint: { } endpoint })
+        if (options is not { Enabled: true } || (options.ProbeEndpoint is null && options.ProbeAsync is null))
         {
             return null;
         }
 
         var timeout = NormalizeTimeout(options.ProbeTimeout);
-        using var socket = endpoint is System.Net.DnsEndPoint
-            ? new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
-            : new System.Net.Sockets.Socket(endpoint.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
         using var cancellation = timeout == Timeout.InfiniteTimeSpan ? new CancellationTokenSource() : new CancellationTokenSource(timeout);
+        var description = options.ProbeEndpoint is { } described ? $"the broker at {described}" : "the broker";
         try
         {
-            socket.ConnectAsync(endpoint, cancellation.Token).AsTask().GetAwaiter().GetResult();
-            return null;
+            if (options.ProbeEndpoint is { } endpoint)
+            {
+                using var socket = endpoint is System.Net.DnsEndPoint
+                    ? new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+                    : new System.Net.Sockets.Socket(endpoint.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+                socket.ConnectAsync(endpoint, cancellation.Token).AsTask().GetAwaiter().GetResult();
+            }
         }
         catch (OperationCanceledException)
         {
-            return $"the broker at {endpoint} did not accept a connection within {timeout.TotalSeconds:0.###}s";
+            return $"{description} did not accept a connection within {timeout.TotalSeconds:0.###}s";
         }
         catch (Exception exception)
         {
-            return $"the broker at {endpoint} is unreachable: {FirstLine(exception.GetBaseException().Message) ?? exception.GetType().Name}";
+            return $"{description} is unreachable: {FirstLine(exception.GetBaseException().Message) ?? exception.GetType().Name}";
+        }
+
+        if (options.ProbeAsync is not { } deeper)
+        {
+            return null;
+        }
+
+        try
+        {
+            return FirstLine(Task.Run(() => deeper(cancellation.Token), cancellation.Token).GetAwaiter().GetResult());
+        }
+        catch (OperationCanceledException)
+        {
+            return $"{description} did not answer the probe within {timeout.TotalSeconds:0.###}s";
+        }
+        catch (Exception exception)
+        {
+            return $"{description} failed the probe: {FirstLine(exception.GetBaseException().Message) ?? exception.GetType().Name}";
         }
     }
-
     internal TimeSpan FlushTimeout => _options.FlushTimeout;
 
     internal static CapPublishScope? Scope
@@ -414,3 +434,4 @@ internal sealed class CapPublishScope(CapPublishScope? parent)
         }
     }
 }
+

@@ -61,6 +61,32 @@ public static class CapPublisherServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Makes CAP derive its default consumer group from <paramref name="applicationName"/> instead of the entry assembly of
+    /// the current process, so the consumer groups a CLI lists and runs (<c>list-cap-consumers</c>, <c>run-cap-consumer</c>)
+    /// match those of the real application. CAP names the default group <c>cap.queue.</c> plus the lower-cased assembly name,
+    /// and the version suffix and <c>GroupNamePrefix</c>/<c>TopicNamePrefix</c> stay whatever the CAP options say. It is applied
+    /// as a post-configuration, so it wins over the value <c>AddCap</c> computed, wherever it is called.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="applicationName">The entry assembly name of the real application, for example <c>MyCompany.Orders</c>.</param>
+    /// <param name="defaultGroupName">An explicit default group name to use instead of deriving one from <paramref name="applicationName"/>.</param>
+    public static IServiceCollection ConfigureAgentSurfaceCapApplication(this IServiceCollection services, string applicationName, string? defaultGroupName = null)
+    {
+        if (services is null)
+        {
+            throw new ArgumentNullException(nameof(services));
+        }
+
+        if (string.IsNullOrWhiteSpace(applicationName))
+        {
+            throw new ArgumentException("The application name must not be empty.", nameof(applicationName));
+        }
+
+        var group = string.IsNullOrWhiteSpace(defaultGroupName) ? "cap.queue." + applicationName.Trim().ToLowerInvariant() : defaultGroupName;
+        return services.PostConfigure<CapOptions>(options => options.DefaultGroupName = group);
+    }
+
     private static ServiceDescriptor Find<TService>(IServiceCollection services) =>
         services.LastOrDefault(static descriptor => descriptor.ServiceType == typeof(TService) && !descriptor.IsKeyedService)
         ?? throw new InvalidOperationException(
@@ -79,3 +105,4 @@ public static class CapPublisherServiceCollectionExtensions
             ? ActivatorUtilities.CreateInstance(provider, type)
             : throw new InvalidOperationException($"Cannot decorate the {descriptor.ServiceType.Name} registration."));
 }
+

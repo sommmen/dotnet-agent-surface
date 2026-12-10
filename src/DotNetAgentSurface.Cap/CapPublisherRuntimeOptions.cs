@@ -24,7 +24,16 @@ public sealed class CapPublisherRuntimeOptions
     /// </summary>
     public System.Net.EndPoint? ProbeEndpoint { get; set; }
 
-    /// <summary>Gets or sets how long the <see cref="ProbeEndpoint"/> connect may take. Defaults to 2 seconds.</summary>
+    /// <summary>
+    /// Gets or sets an optional deeper probe, for example an AMQP handshake with credentials and virtual host, run after
+    /// <see cref="ProbeEndpoint"/> succeeds (or alone when no endpoint is set) and before the first publish. It returns
+    /// <see langword="null"/> when the broker is usable, or a one-line reason that must not contain credentials. A failure,
+    /// an exception or a timeout disables the runtime exactly like an unreachable <see cref="ProbeEndpoint"/>. The
+    /// <c>DotNetAgentSurface.Cap.RabbitMq</c> package provides one for RabbitMQ.
+    /// </summary>
+    public Func<CancellationToken, Task<string?>>? ProbeAsync { get; set; }
+
+    /// <summary>Gets or sets how long the whole probe (<see cref="ProbeEndpoint"/> and <see cref="ProbeAsync"/>) may take. Defaults to 2 seconds.</summary>
     public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
@@ -102,3 +111,4 @@ public interface ICapPublishOutcomeTracker
     /// </summary>
     Task<CapPublishEvents> FlushAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
 }
+

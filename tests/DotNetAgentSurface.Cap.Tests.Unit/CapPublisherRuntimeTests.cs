@@ -253,6 +253,57 @@ public sealed class CapPublisherRuntimeTests
     }
 
     [Fact]
+    public async Task A_failing_deep_probe_skips_the_publish_with_its_reason_and_stores_nothing()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options =>
+        {
+            options.ProbeEndpoint = listener.LocalEndpoint;
+            options.ProbeAsync = _ => Task.FromResult<string?>("the broker refused the credentials\nsecond line is dropped");
+        });
+        var topic = $"orders.deep-probe-{Guid.NewGuid():N}";
+
+        var result = await CapTestHost.RunAsync(provider, PublishingCatalog(publisher => publisher.PublishAsync(topic, new OrderCreated { OrderId = 31 })), PublishingOperation);
+
+        Assert.True(result.Succeeded, result.Error);
+        var skipped = Assert.Single(Events(result).Pending);
+        Assert.Equal(CapPublishStatus.Skipped, skipped.Status);
+        Assert.Equal("the broker refused the credentials", skipped.Error);
+        Assert.Empty(provider.GetRequiredService<RecordingTransport>().Sent);
+    }
+
+    [Fact]
+    public async Task A_deep_probe_that_hangs_or_throws_is_bounded_and_reported()
+    {
+        await using var hanging = CapTestHost.BuildPublisherProvider(runtime: options =>
+        {
+            options.ProbeTimeout = TimeSpan.FromMilliseconds(300);
+            options.ProbeAsync = async token => { await Task.Delay(Timeout.Infinite, token); return null; };
+        });
+        var stopwatch = Stopwatch.StartNew();
+        var timedOut = await CapTestHost.RunAsync(hanging, PublishingCatalog(), PublishingOperation);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"took {stopwatch.Elapsed}");
+        Assert.Contains("did not answer the probe", Assert.Single(Events(timedOut).Pending).Error);
+
+        await using var throwing = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeAsync = _ => throw new InvalidOperationException("boom"));
+        var failed = await CapTestHost.RunAsync(throwing, PublishingCatalog(), PublishingOperation);
+        Assert.Contains("boom", Assert.Single(Events(failed).Pending).Error);
+    }
+
+    [Fact]
+    public async Task A_passing_deep_probe_publishes_normally_and_runs_once()
+    {
+        var calls = 0;
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options => options.ProbeAsync = _ => { calls++; return Task.FromResult<string?>(null); });
+
+        await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
+        var second = await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
+
+        Assert.Equal(CapPublishStatus.Sent, Assert.Single(Events(second).Published).Status);
+        Assert.Equal(1, calls);
+    }
+    [Fact]
     public async Task Reachable_probe_endpoint_publishes_normally()
     {
         using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -409,3 +460,4 @@ public sealed class CapPublisherRuntimeTests
         Assert.Single(provider.GetServices<IOperationInvocationFilter>());
     }
 }
+

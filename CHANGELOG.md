@@ -31,6 +31,12 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (DotNetAgentSurface.Cap)
+
+- `services.ConfigureAgentSurfaceCapApplication(applicationName, defaultGroupName)` makes CAP's default consumer group follow the real application's name instead of the CLI process's entry assembly, so the groups `list-cap-consumers` and `run-cap-consumer` report and use match the real app. See [docs/cap.md](docs/cap.md#matching-the-real-applications-consumer-groups).
+- `CapPublisherRuntimeOptions.ProbeAsync` is an optional deeper broker probe that runs after the TCP `ProbeEndpoint`, bounded by `ProbeTimeout`; a failure, hang or exception disables the runtime like an unreachable port. `ProbeTimeout` now bounds the whole probe.
+- New optional package `DotNetAgentSurface.Cap.RabbitMq` (`RabbitMQ.Client` 7.2.0 or later) with `UseRabbitMqProbe(Uri | ConnectionFactory)`, an AMQP-level probe (handshake, credentials, virtual host) whose reason names the host but never the user, password or URI. The TCP probe stays the cheap default and `DotNetAgentSurface.Cap` takes no RabbitMQ dependency. Package baseline validation is disabled for the new package until its first preview is published.
+
 ### Changed (samples)
 
 - The seven `net10.0` sample hosts (`Samples.Cli`, `Samples.Mcp`, `Samples.CliAndMcp`, `Samples.Hangfire`, `Samples.Hangfire.Cli`, `Samples.AspNetCore`, `Samples.SignalR`) are now one dispatcher app, `samples/DotNetAgentSurface.Samples` (`das-samples`), with the sub-commands `cli`, `mcp`, `cli-and-mcp`, `hangfire`, `hangfire-cli`, `aspnetcore` and `signalr` ([#142](https://github.com/sommmen/dotnet-agent-surface/issues/142)). No arguments or `--help` lists the commands and exits 0, `<command> --help` prints that command's usage and exits 0, an unknown command or bad option prints usage to stderr and exits 2, and any other failure exits 1. Run `dotnet run --project samples/DotNetAgentSurface.Samples -- <command>`; the web and stdio commands (`mcp`, `cli-and-mcp` without a verb, `aspnetcore`, `signalr`) are long-running, and `--urls <url>` picks the web address. `Samples.LegacyDesktop` stays a separate `net472` project and now follows the same exit-code contract. The checked-in skill snapshots moved to `samples/DotNetAgentSurface.Samples/skills/cli` and `.../skills/hangfire-cli`, and their executable is now `das-samples cli` / `das-samples hangfire-cli`. See [samples/README.md](samples/README.md).

@@ -248,4 +248,4 @@ AXI presentation policy must not be inferred solely from arbitrary DTO shapes. `
 
 Ambient session hooks described by AXI may be offered later as an explicit, idempotent installation feature. They are complementary to generated skills: hooks provide compact live context at a per-session token cost, while skills load on demand and carry no cost in unrelated sessions. Hook installation must never occur as a side effect of normal commands.
 
-See also: the [`tasktracker-cli` and `legacy-desktop-cli` samples](../../samples/README.md), which exercise `OperationCommandLineAdapter`.
+See also: the [`cli` command of the samples dispatcher and the `legacy-desktop-cli` sample](../../samples/README.md), which exercise `OperationCommandLineAdapter`.

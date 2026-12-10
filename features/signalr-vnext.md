@@ -137,7 +137,7 @@ policies, and decides which catalog surfaces are exposed.
    metadata, target routing, method/argument forwarding, validation, result
    shape, cancellation, and option overrides (11/11 tests passing).
 3. **SR-3 — hosted SignalR sample and usage documentation** (delivered): the
-   `DotNetAgentSurface.Samples.SignalR` host maps a Hub and composes the send
+   the `signalr` command of `DotNetAgentSurface.Samples` maps a Hub and composes the send
    catalog from a typed `IHubContext<THub>`, documented in
    [`samples/README.md`](../samples/README.md).
 

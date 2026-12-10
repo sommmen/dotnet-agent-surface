@@ -96,7 +96,7 @@ cancellation token (caller cancellation + configured timeout), and disposed when
 
 `SyntheticPerformContextFactory.Create(...)` is also public, so code that needs a real `PerformContext` outside
 of workflow-test registration (e.g. a bespoke test harness) can call it directly instead of reflecting into
-Hangfire's internals by hand. See `samples/DotNetAgentSurface.Samples.Hangfire.Cli/Program.cs`'s
+Hangfire's internals by hand. See `samples/DotNetAgentSurface.Samples/Commands/HangfireCliCommand.cs`'s
 `ArchiveOldRecordsJob`/`PerformContextWorkflowJob` for a worked example, and `IHangfireJob`'s XML docs for the
 distinction between the enqueue path (real `JobActivator`, no synthesis needed) and the workflow-test path
 (direct construction, synthesis required).

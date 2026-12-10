@@ -2,14 +2,15 @@
   "solution": {
     "path": "DotNetAgentSurface.slnx",
     "projects": [
-      "samples\\DotNetAgentSurface.Samples.Cli\\DotNetAgentSurface.Samples.Cli.csproj",
-      "samples\\DotNetAgentSurface.Samples.CliAndMcp\\DotNetAgentSurface.Samples.CliAndMcp.csproj",
+      "samples\\DotNetAgentSurface.Samples\\DotNetAgentSurface.Samples.csproj",
       "samples\\DotNetAgentSurface.Samples.TaskTracker\\DotNetAgentSurface.Samples.TaskTracker.csproj",
+      "src\\DotNetAgentSurface.AspNetCore\\DotNetAgentSurface.AspNetCore.csproj",
       "src\\DotNetAgentSurface.CommandLine\\DotNetAgentSurface.CommandLine.csproj",
       "src\\DotNetAgentSurface.Core\\DotNetAgentSurface.Core.csproj",
       "src\\DotNetAgentSurface.Hangfire\\DotNetAgentSurface.Hangfire.csproj",
       "src\\DotNetAgentSurface.Hosting\\DotNetAgentSurface.Hosting.csproj",
       "src\\DotNetAgentSurface.Mcp\\DotNetAgentSurface.Mcp.csproj",
+      "src\\DotNetAgentSurface.SignalR\\DotNetAgentSurface.SignalR.csproj",
       "src\\DotNetAgentSurface.Cap\\DotNetAgentSurface.Cap.csproj",
       "tests\\DotNetAgentSurface.Cap.RabbitMq.Tests.Integration\\DotNetAgentSurface.Cap.RabbitMq.Tests.Integration.csproj",
       "tests\\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration\\DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.csproj",

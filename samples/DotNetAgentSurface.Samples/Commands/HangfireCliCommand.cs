@@ -7,30 +7,44 @@ using Hangfire.InMemory;
 using Hangfire.Server;
 using Microsoft.Extensions.Logging;
 
-using var storage = new InMemoryStorage();
-var jobManager = new RecurringJobManager(storage);
-jobManager.AddOrUpdate("nightly-cleanup", Job.FromExpression(() => SampleJobs.CleanUp()), Cron.Daily());
-jobManager.AddOrUpdate("hourly-report", Job.FromExpression(() => SampleJobs.SendReport()), Cron.Hourly());
+namespace DotNetAgentSurface.Samples.Commands.HangfireCliDemo;
 
-var catalog = new OperationCatalogBuilder()
-    .UseXmlDocumentation()
-    .AddHangfireRecurringOperations(storage, jobManager)
-    // Runs class-based jobs directly (no BackgroundJobServer/storage round-trip) and captures their full
-    // ILogger transcript, so an agent can debug a job's behavior without spinning up the whole host app.
-    // See docs/development/testing-and-open-decisions.md item 27 for the design rationale.
-    .RegisterWorkflowTests<WorkflowJob, WorkflowJobOptions>(new NullServiceProvider(), [typeof(DamageSyncJob).Assembly], configure: options =>
+internal static class HangfireCliCommand
+{
+    public static async Task<int> RunAsync(string[] args)
     {
-        options.Timeout = TimeSpan.FromMinutes(2);
-        // When set, each run's transcript is also persisted to disk so it can be attached/retrieved as an
-        // artifact after the process exits, e.g. from a CI job or a long-lived agent workspace.
-        options.ArtifactDirectory = Environment.GetEnvironmentVariable("HANGFIRE_WORKFLOW_TEST_ARTIFACT_DIR");
-    })
-    // Demonstrates a job base class whose constructor requires a Hangfire PerformContext (e.g. for
-    // Hangfire.Console-style progress logging or job metadata) — the workflow-test harness synthesizes a
-    // real PerformContext automatically, so no bespoke IServiceProvider is needed even here.
-    .RegisterWorkflowTests<PerformContextWorkflowJob>(new NullServiceProvider(), [typeof(ArchiveOldRecordsJob).Assembly])
-    .Build();
-return await AgentSurfaceCliHost.RunAsync(args, catalog, () => new NullServiceProvider());
+        using var storage = new InMemoryStorage();
+        var jobManager = new RecurringJobManager(storage);
+        jobManager.AddOrUpdate("nightly-cleanup", Job.FromExpression(() => SampleJobs.CleanUp()), Cron.Daily());
+        jobManager.AddOrUpdate("hourly-report", Job.FromExpression(() => SampleJobs.SendReport()), Cron.Hourly());
+
+        var catalog = new OperationCatalogBuilder()
+            .UseXmlDocumentation()
+            .AddHangfireRecurringOperations(storage, jobManager)
+            // Runs class-based jobs directly (no BackgroundJobServer/storage round-trip) and captures their full
+            // ILogger transcript, so an agent can debug a job's behavior without spinning up the whole host app.
+            // See docs/development/testing-and-open-decisions.md item 27 for the design rationale.
+            .RegisterWorkflowTests<WorkflowJob, WorkflowJobOptions>(new NullServiceProvider(), [typeof(HangfireCliCommand).Assembly], configure: options =>
+            {
+                options.Timeout = TimeSpan.FromMinutes(2);
+                // When set, each run's transcript is also persisted to disk so it can be attached/retrieved as an
+                // artifact after the process exits, e.g. from a CI job or a long-lived agent workspace.
+                options.ArtifactDirectory = Environment.GetEnvironmentVariable("HANGFIRE_WORKFLOW_TEST_ARTIFACT_DIR");
+            })
+            // Demonstrates a job base class whose constructor requires a Hangfire PerformContext (e.g. for
+            // Hangfire.Console-style progress logging or job metadata) — the workflow-test harness synthesizes a
+            // real PerformContext automatically, so no bespoke IServiceProvider is needed even here.
+            .RegisterWorkflowTests<PerformContextWorkflowJob>(new NullServiceProvider(), [typeof(HangfireCliCommand).Assembly])
+            .Build();
+        return await AgentSurfaceCliHost.RunAsync(args, catalog, () => new NullServiceProvider(), options =>
+        {
+            options.ExecutableName = "das-samples hangfire-cli";
+            options.SkillName = "hangfire-cli";
+            options.SkillDescription = "Operate recurring Hangfire jobs through the offline CLI composition.";
+        });
+    }
+}
+
 internal static class SampleJobs
 {
     public static void CleanUp()
@@ -55,7 +69,7 @@ internal abstract class WorkflowJob : HangfireJobWithOptions<WorkflowJobOptions>
 
 /// <summary>
 /// Agent-supplied input for <see cref="DamageSyncJob"/>, mirroring the shape of a typical "sync everything
-/// changed since X" job: <c>hangfire-cli-sample damage-sync-job --till-ago "00:15:00"</c>.
+/// changed since X" job: <c>das-samples hangfire-cli Hangfire workflow tests damage-sync-job --workflowOptions '{"tillAgo":"00:15:00"}'</c>.
 /// </summary>
 internal sealed record WorkflowJobOptions(TimeSpan TillAgo);
 

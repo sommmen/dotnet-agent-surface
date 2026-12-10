@@ -1,8 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>hangfire-cli-sample</AssemblyName>
+    <AssemblyName>das-samples</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,8 +13,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Core\DotNetAgentSurface.Core.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.CommandLine\DotNetAgentSurface.CommandLine.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.Mcp\DotNetAgentSurface.Mcp.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hosting\DotNetAgentSurface.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.AspNetCore\DotNetAgentSurface.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hangfire\DotNetAgentSurface.Hangfire.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.SignalR\DotNetAgentSurface.SignalR.csproj" />
+    <ProjectReference Include="..\DotNetAgentSurface.Samples.TaskTracker\DotNetAgentSurface.Samples.TaskTracker.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -8,16 +8,16 @@ public sealed class TaskTrackerSkillSnapshotTests
     [Fact]
     public async Task Committed_skill_snapshot_matches_descriptions_resolved_from_xml_documentation()
     {
-        var cliPath = Metadata("TaskTrackerCliPath");
+        var cliPath = Metadata("SampleHostPath");
         var snapshotPath = Metadata("TaskTrackerSkillSnapshotPath");
-        Assert.True(File.Exists(cliPath), $"Sample host was not built at '{cliPath}'.");
+        Assert.True(File.Exists(cliPath), $"The samples dispatcher was not built at '{cliPath}'.");
 
         var output = Path.Combine(Path.GetTempPath(), $"agent-surface-snapshot-{Guid.NewGuid():N}");
         try
         {
             using var process = Process.Start(new ProcessStartInfo("dotnet")
             {
-                ArgumentList = { cliPath, "generate", "--output", output },
+                ArgumentList = { cliPath, "cli", "generate", "--output", output },
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,

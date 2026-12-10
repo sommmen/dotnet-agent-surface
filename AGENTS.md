@@ -35,8 +35,8 @@ on this repository; it does not depend on them.
   that skips unless `DOTNETAGENTSURFACE_HANGFIRE_SQLSERVER_TESTS=1`, and
   `DotNetAgentSurface.Cap.RabbitMq.Tests.Integration`, which skips unless
   `DOTNETAGENTSURFACE_CAP_RABBITMQ_URI` holds an AMQP URI. The Hosting tests also run
-  the `CliAndMcp` sample end to end.
-- `samples/` — host applications demonstrating each surface; see [samples/README.md](samples/README.md).
+  the samples dispatcher end to end.
+- `samples/` — one dispatcher app (`DotNetAgentSurface.Samples`, a sub-command per surface, exit codes 0/2/1), the shared `TaskTracker` library and the separate `net472` `LegacyDesktop` sample; see [samples/README.md](samples/README.md).
 - `docs/development/` — design slices; `features/` — feature plans. Open work is tracked as GitHub issues.
 - `DotNetAgentSurface.slnx` — the solution. See
   [DEVELOPMENT.md](DEVELOPMENT.md#repository-layout) for the full layout.

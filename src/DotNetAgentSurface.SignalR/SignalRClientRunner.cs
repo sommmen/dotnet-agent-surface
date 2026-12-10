@@ -161,12 +161,30 @@ internal static class SignalRClientRunner
             })
             .Build();
 
-        foreach (var (name, argumentCount) in options.CallerEvents)
+        foreach (var (name, argumentCount, project) in options.CallerEvents)
         {
             var types = Enumerable.Repeat(typeof(JsonElement), argumentCount).ToArray();
             connection.On(name, types, arguments =>
             {
-                events.Add(name, arguments.Cast<JsonElement>().ToArray());
+                var raw = arguments.Cast<JsonElement>().ToArray();
+                if (project is null)
+                {
+                    events.Add(name, raw);
+                    return Task.CompletedTask;
+                }
+
+                try
+                {
+                    if (project(raw) is { } projected)
+                    {
+                        events.Add(name, projected);
+                    }
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidCastException or ArgumentException or NotSupportedException or InvalidOperationException)
+                {
+                    // A payload that does not fit the projection must not fail the call.
+                }
+
                 return Task.CompletedTask;
             });
         }
@@ -333,6 +351,7 @@ internal static class SignalRClientRunner
         }
     }
 }
+
 
 
 

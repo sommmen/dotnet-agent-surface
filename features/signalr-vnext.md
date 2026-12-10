@@ -181,7 +181,8 @@ registration; the operation's inputs are only the method arguments.
   `EventsTruncated` set on overflow). `Stream` returns
   `SignalRClientStreamResult<T>` ending at completion, `MaxItems` or the timeout.
   Use `object` for a hub method that returns nothing.
-- **Configuration errors.** An invalid hub name, an unsafe URL or a hub with no methods throws `ArgumentException` or `InvalidOperationException` from `AddSignalRClientHub` itself, at registration, never from an operation. Hosts that build the catalog on every command (including `--help`) should validate the URL first or treat this as a startup configuration error.
+- **Configuration errors.** An invalid hub name, an unsafe URL, an invalid option or a hub with no methods throws `AgentSurfaceConfigurationException` (an `ArgumentException`) from `AddSignalRClientHub` at registration, never from an operation; `AgentSurfaceCliHost` reports it as a one-line usage error (exit 2). The overload that takes `Func<IServiceProvider, Uri>` resolves and validates the URL when the operation runs, so building the catalog (for example for `--help`) never fails on it. A connection failure names its category (connection refused, host name could not be resolved, TLS handshake failed, connection timed out) and never the URL.
+- **Caller events.** `CaptureCallerEvent(name)` keeps the raw arguments; `CaptureCallerEvent<T>(name)` keeps only the members of `T`; `CaptureCallerEvent(name, argumentCount, project)` maps the raw arguments through a projection (return `null` to drop the event). A payload that does not fit, or a projection that throws, drops that event and never fails the call.
 - **Bounds and cleanup.** Connecting and the call share one timeout (default
   30 s, per hub or method); caller cancellation and the timeout both cancel the
   call, and the connection is always stopped and disposed.

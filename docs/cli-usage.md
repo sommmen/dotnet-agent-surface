@@ -79,3 +79,8 @@ Help, `generate`, `check` and `skill` build neither the application nor run the 
 
 Each CLI run pays the application's startup cost. A long-running companion is the next step and is not part of `RunAsync`: host the same catalog with `DotNetAgentSurface.Mcp` over stdio (`myserver` already does this through `AgentSurfaceApplication`), or add a small `serve` verb that reads one JSON line per call (`{"operation":"...","inputs":{...}}`) and writes one result line, reusing the lazy provider and the same invoker, policies and filters. Credentials would still be per call, resolved by the same flag, environment and resolver chain, so a stale token never outlives its call.
 
+Two constraints shape that mode, and the work is tracked in [#177](https://github.com/sommmen/dotnet-agent-surface/issues/177):
+
+- **It must never lock the application's build output.** A resident process that runs from the application's own build output holds the application's and the tool's DLLs open, so `dotnet build` of that application fails with file-lock errors while an agent session is open. A long-running mode that blocks building defeats the inner loop it is meant to speed up.
+- **Connection-scoped hub methods need it.** `AddSignalRClientHub` opens one `HubConnection` per call and closes it afterwards, so a method whose meaning depends on the connection (group subscribe and unsubscribe, cancel by request id, a subscription that outlives one call) cannot work in a one-shot CLI. Only a process that keeps the connection open between calls can offer them.
+

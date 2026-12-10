@@ -669,6 +669,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             HangfireWorkflowTestStatus status;
             string? error = null;
             AsyncServiceScope? serviceScope = null;
+            var consoleProgress = HangfireConsoleProgress.TryStart(performContext.Context);
+            IReadOnlyList<HangfireWorkflowProgressEntry> progress = [];
 
             try
             {
@@ -714,6 +716,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 {
                     await created.DisposeAsync().ConfigureAwait(false);
                 }
+
+                progress = consoleProgress?.Read() ?? [];
             }
 
             stopwatch.Stop();
@@ -723,7 +727,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 entries = transcript.ToArray();
             }
 
-            var result = new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, null, error, entries);
+            var result = new HangfireWorkflowTestResult(jobType.FullName ?? jobType.Name, status, stopwatch.Elapsed, null, error, progress, entries);
             return result with { ArtifactPath = WriteArtifact(result.TranscriptText) };
         }
 

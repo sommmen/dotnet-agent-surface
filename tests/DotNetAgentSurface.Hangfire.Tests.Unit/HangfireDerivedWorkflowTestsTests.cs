@@ -59,7 +59,7 @@ public sealed class HangfireDerivedWorkflowTestsTests
         var catalog = BuildCatalog(() => throw new InvalidOperationException("not needed"));
 
         Assert.Equal(
-            ["failing-shop-job", "index-products-job", "index-store-products-job", "intermediate-derived-job", "recalculate-costs-job", "scalar-options-job"],
+            ["failing-progress-job", "failing-shop-job", "index-products-job", "index-store-products-job", "intermediate-derived-job", "progress-only-job", "recalculate-costs-job", "scalar-options-job"],
             catalog.Operations.Select(static operation => operation.Name).Order(StringComparer.Ordinal));
         Assert.All(catalog.Operations, static operation => Assert.Equal("jobs", operation.Category));
     }
@@ -308,6 +308,118 @@ public sealed class HangfireDerivedWorkflowTestsTests
         Assert.EndsWith("IndexProductsJob", first.GetProperty("Category").GetString());
     }
 
+    private static async Task<HangfireWorkflowTestResult> InvokeResultAsync(IServiceProvider services, string job)
+    {
+        var catalog = new OperationCatalogBuilder()
+            .RegisterDerivedWorkflowTests(FactoryFor(services), [typeof(ShopJobBase<>).Assembly], BaseTypes, options => options.FailOnUnsuccessful = false)
+            .Build();
+        var operation = catalog.Operations.Single(operation => operation.Name == job);
+
+        var invocation = await new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy((_, _, _) => ValueTask.FromResult(true))])
+            .InvokeAsync(operation, cancellationToken: TestContext.Current.CancellationToken);
+
+        return Assert.IsType<HangfireWorkflowTestResult>(invocation.Value);
+    }
+
+    [Fact]
+    public async Task Progress_bars_are_reported_with_name_final_value_and_update_count_without_any_ilogger_call_from_the_job()
+    {
+        await using var services = BuildServices();
+
+        var result = await InvokeResultAsync(services, "progress-only-job");
+
+        Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
+        Assert.Equal(
+            [new HangfireWorkflowProgressEntry("import", 100, 4), new HangfireWorkflowProgressEntry("bar-2", 50, 2)],
+            result.Progress);
+        Assert.Equal(["Starting background job ProgressOnlyJob", "Finished background job ProgressOnlyJob"], result.Transcript.Select(static entry => entry.Message));
+    }
+
+    [Fact]
+    public async Task A_failed_run_still_reports_the_progress_reached_and_leaves_console_text_out_of_the_transcript()
+    {
+        await using var services = BuildServices();
+
+        var result = await InvokeResultAsync(services, "failing-progress-job");
+
+        Assert.Equal(HangfireWorkflowTestStatus.Failed, result.Status);
+        Assert.Equal([new HangfireWorkflowProgressEntry("export", 40, 2)], result.Progress);
+        Assert.DoesNotContain("console only line", result.TranscriptText);
+    }
+
+    [Fact]
+    public async Task The_failure_message_lists_the_progress_reached()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "failing-progress-job", "--confirm");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("progress:", result.Error);
+        Assert.Contains("export: 40 (2 updates)", result.Error);
+    }
+
+    [Fact]
+    public async Task A_job_without_progress_bars_reports_an_empty_progress_list()
+    {
+        await using var services = BuildServices();
+
+        var result = await InvokeResultAsync(services, "intermediate-derived-job");
+
+        Assert.Equal(HangfireWorkflowTestStatus.Succeeded, result.Status);
+        Assert.Empty(result.Progress);
+    }
+
+    [Fact]
+    public void Hangfire_console_1_4_3_internals_match_the_layout_the_progress_capture_reads()
+    {
+        Assert.True(
+            HangfireConsoleProgress.IsCompatible(typeof(global::Hangfire.Console.ConsoleExtensions).Assembly),
+            "Hangfire.Console changed the internals that progress capture reads by reflection; update HangfireConsoleProgress.");
+        Assert.False(HangfireConsoleProgress.IsCompatible(typeof(object).Assembly));
+        Assert.False(HangfireConsoleProgress.IsCompatible(null));
+    }
+
+    [Fact]
+    public async Task Toon_output_renders_the_progress_as_a_table_of_at_most_four_columns_before_the_transcript()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+        var adapter = new OperationCommandLineAdapter(
+            catalog,
+            new OperationInvoker(services, policies: [new DangerousOperationConfirmationPolicy()]),
+            new ToonAgentOutputRenderer());
+
+        var result = await adapter.ExecuteAsync(["jobs", "progress-only-job", "--confirm"], TestContext.Current.CancellationToken);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        var lines = result.Output.Split('\n');
+        var header = Assert.Single(lines, static line => line.StartsWith("Progress[2]{"));
+        Assert.Equal("Progress[2]{Name,Value,Updates}:", header.TrimEnd());
+        Assert.Contains(lines, static line => line.Contains("import") && line.Contains("100") && line.Contains('4'));
+        Assert.Contains(lines, static line => line.Contains("bar-2") && line.Contains("50"));
+        Assert.True(Array.IndexOf(lines, header) < Array.FindIndex(lines, static line => line.StartsWith("Transcript[")));
+        Assert.StartsWith("Transcript[", lines.Last(static line => !line.StartsWith(' ') && line.Length > 0));
+    }
+
+    [Fact]
+    public async Task Json_output_renders_the_progress_as_an_array_of_entries_before_the_transcript()
+    {
+        await using var services = BuildServices();
+        var catalog = BuildCatalog(FactoryFor(services));
+
+        var result = await RunAsync(catalog, services, "jobs", "progress-only-job", "--confirm", "--output", "json");
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        using var document = JsonDocument.Parse(result.Output);
+        var progress = document.RootElement.GetProperty("Progress");
+        Assert.Equal(JsonValueKind.Array, progress.ValueKind);
+        Assert.Equal("import", progress[0].GetProperty("Name").GetString());
+        Assert.Equal(100, progress[0].GetProperty("Value").GetDouble());
+        Assert.Equal(4, progress[0].GetProperty("Updates").GetInt32());
+        Assert.Equal("Transcript", document.RootElement.EnumerateObject().Last().Name);
+    }
     [Fact]
     public void Rejects_an_empty_base_type_list()
     {

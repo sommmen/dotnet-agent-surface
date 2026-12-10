@@ -8,6 +8,7 @@ namespace DotNetAgentSurface.Hangfire;
 /// <remarks>
 /// <see cref="Transcript"/> is the last member and a list of entries, so the CLI's TOON output shows it as a table with one
 /// row per log entry, and JSON output as an array. Use <see cref="TranscriptText"/> for the plain-text form.
+/// <see cref="Progress"/> precedes it and is filled only when the host references Hangfire.Console; it is empty otherwise.
 /// </remarks>
 public sealed record HangfireWorkflowTestResult(
     string Job,
@@ -15,6 +16,7 @@ public sealed record HangfireWorkflowTestResult(
     TimeSpan Elapsed,
     string? ArtifactPath,
     string? Error,
+    IReadOnlyList<HangfireWorkflowProgressEntry> Progress,
     IReadOnlyList<HangfireWorkflowTranscriptEntry> Transcript)
 {
     /// <summary>Gets the transcript as text, one entry per line, as written to the artifact file.</summary>

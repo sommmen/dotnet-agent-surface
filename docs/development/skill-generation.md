@@ -206,7 +206,8 @@ forced on a build:
 
 | Property | Default | Effect |
 |---|---|---|
-| `AgentSurfaceSkillCheck` | `false` | After `Build`, runs `<host> check --out-dir <dir>`; a stale or missing skill reference fails the build (exit 1). |
+| `AgentSurfaceSkillCheck` | `false` | After `Build`, runs `<host> check --out-dir <dir>`; with the default `AgentSurfaceSkillCheckSeverity`, a stale or missing skill reference fails the build (exit 1). |
+| `AgentSurfaceSkillCheckSeverity` | `error` | `error` fails the build when `check` fails (the default and what CI relies on). `warning` runs the same `check`, ignores its exit code and reports a stale skill as build warning `DAS003`, so the build and `dotnet run` still succeed. Any other value fails the build with error `DAS002`. Has no effect when `AgentSurfaceSkillCheck` is not `true`. |
 | `AgentSurfaceSkillGenerate` | `false` | After `Build`, runs `<host> generate --out-dir <dir>`, which only rewrites a stale reference. Wins over `AgentSurfaceSkillCheck` when both are set. |
 | `AgentSurfaceSkillOutputDirectory` | `$(MSBuildProjectDirectory)/skill` | Skill directory passed as `--out-dir`. |
 | `AgentSurfaceSkillCommandPrefix` | empty | Verb path in front of `generate`/`check`, for example `skill` for a `DotNetAgentSurface.Hosting` host. |
@@ -215,6 +216,25 @@ forced on a build:
 The targets run the just-built host (`dotnet <TargetPath>` for .NET, the executable itself for .NET Framework) with an `Exec`
 task, skip design-time builds, and are not hooked into `dotnet publish` or packing. They check the same committed `skill/`
 directory the explicit command does, so CI can enable `-p:AgentSurfaceSkillCheck=true` while local builds stay untouched.
+
+### Troubleshooting: a stale skill blocks `generate`
+
+With `AgentSurfaceSkillCheck=true` set in a project or `Directory.Build.props` file, `dotnet run -- generate --out-dir skill`
+builds first, and the build fails on the stale skill before the host can start, so the command that would repair the skill never
+runs. MSBuild cannot see the arguments after `--`, and `dotnet run` sets no property that tells it apart from `dotnet build`, so
+the check cannot skip itself for a `generate` invocation. Pick one of these instead; none edits a project file:
+
+- Skip the check for one invocation and run the verb: `dotnet run -p:AgentSurfaceSkillCheck=false -- generate --out-dir skill`
+  (a `DotNetAgentSurface.Hosting` host: `-- skill generate`).
+- Regenerate as part of the build: `dotnet build -p:AgentSurfaceSkillGenerate=true`. `AgentSurfaceSkillGenerate` wins over
+  `AgentSurfaceSkillCheck`, so nothing fails; the skill is rewritten after the build.
+- Keep the check on locally without blocking: `-p:AgentSurfaceSkillCheckSeverity=warning` reports the stale skill as warning
+  `DAS003` and the build, and so `dotnet run -- generate --out-dir skill`, succeeds. Keep the default `error` in CI. `DAS003` comes from an MSBuild task, not the C# compiler, so `TreatWarningsAsErrors` does not promote it; use the MSBuild-wide `MSBuildTreatWarningsAsErrors=true` (or `MSBuildWarningsAsErrors=DAS003`) property, or the `-warnaserror` (or `-warnaserror:DAS003`) switch, to turn it back into an error.
+
+When the check fails under the default `error` severity the build prints error `DAS003` naming both escape hatches, so the way out
+is in the build output. The default behaviour is unchanged: with the check enabled and no override, a stale skill still fails the
+build with a non-zero exit code. The integration tests in `tests/DotNetAgentSurface.Hosting.Tests.Integration/SkillCheckBuildTests.cs`
+build a tiny host with a stale skill and cover each of the three paths above.
 
 ## Determinism and stale-file detection
 

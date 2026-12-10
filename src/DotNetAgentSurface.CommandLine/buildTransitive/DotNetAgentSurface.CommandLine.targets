@@ -1,9 +1,10 @@
 <Project>
 
-  <!-- Opt-in: set AgentSurfaceSkillCheck or AgentSurfaceSkillGenerate to true; runs once per build, on the first target framework. -->
+  <!-- Opt-in: set AgentSurfaceSkillCheck or AgentSurfaceSkillGenerate to true; runs once per build, on the first target framework. AgentSurfaceSkillCheckSeverity (error|warning) decides whether a stale skill fails the build. -->
   <PropertyGroup>
     <AgentSurfaceSkillCheck Condition="'$(AgentSurfaceSkillCheck)' == ''">false</AgentSurfaceSkillCheck>
     <AgentSurfaceSkillGenerate Condition="'$(AgentSurfaceSkillGenerate)' == ''">false</AgentSurfaceSkillGenerate>
+    <AgentSurfaceSkillCheckSeverity Condition="'$(AgentSurfaceSkillCheckSeverity)' == ''">error</AgentSurfaceSkillCheckSeverity>
     <AgentSurfaceSkillOutputDirectory Condition="'$(AgentSurfaceSkillOutputDirectory)' == ''">$(MSBuildProjectDirectory)/skill</AgentSurfaceSkillOutputDirectory>
     <AgentSurfaceSkillCommandPrefix Condition="'$(AgentSurfaceSkillCommandPrefix)' == ''"></AgentSurfaceSkillCommandPrefix>
     <AgentSurfaceSkillArguments Condition="'$(AgentSurfaceSkillArguments)' == ''"></AgentSurfaceSkillArguments>
@@ -24,8 +25,30 @@
           AfterTargets="Build"
           DependsOnTargets="_AgentSurfaceSkillResolveHost"
           Condition="'$(AgentSurfaceSkillCheck)' == 'true' AND '$(AgentSurfaceSkillGenerate)' != 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(OutputType)' == 'Exe' AND '$(IsCrossTargetingBuild)' != 'true' AND ('$(_AgentSurfaceSkillFirstTargetFramework)' == '' OR '$(_AgentSurfaceSkillFirstTargetFramework)' == '$(TargetFramework)')">
-    <Exec Command="$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)check --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)"
-          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Error Code="DAS002"
+           Condition="'$(AgentSurfaceSkillCheckSeverity)' != 'error' AND '$(AgentSurfaceSkillCheckSeverity)' != 'warning'"
+           Text="AgentSurfaceSkillCheckSeverity must be 'error' or 'warning', but was '$(AgentSurfaceSkillCheckSeverity)'." />
+    <PropertyGroup>
+      <_AgentSurfaceSkillCheckCommand>$(_AgentSurfaceSkillHostCommand) $(_AgentSurfaceSkillVerbs)check --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)</_AgentSurfaceSkillCheckCommand>
+    </PropertyGroup>
+    <Exec Condition="'$(AgentSurfaceSkillCheckSeverity)' == 'error'"
+          Command="$(_AgentSurfaceSkillCheckCommand)"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ContinueOnError="ErrorAndContinue">
+      <Output TaskParameter="ExitCode" PropertyName="_AgentSurfaceSkillCheckExitCode" />
+    </Exec>
+    <Error Code="DAS003"
+           Condition="'$(AgentSurfaceSkillCheckSeverity)' == 'error' AND '$(_AgentSurfaceSkillCheckExitCode)' != '' AND '$(_AgentSurfaceSkillCheckExitCode)' != '0'"
+           Text="The skill reference check failed. To repair it, either run: dotnet run -p:AgentSurfaceSkillCheck=false -- $(_AgentSurfaceSkillVerbs)generate --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments) - or build once with -p:AgentSurfaceSkillGenerate=true, which regenerates the skill after the build and wins over the check. -p:AgentSurfaceSkillCheck=false skips the check for one invocation. Set AgentSurfaceSkillCheckSeverity to warning to report a stale skill as a warning instead." />
+    <Exec Condition="'$(AgentSurfaceSkillCheckSeverity)' == 'warning'"
+          Command="$(_AgentSurfaceSkillCheckCommand)"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_AgentSurfaceSkillCheckExitCode" />
+    </Exec>
+    <Warning Code="DAS003"
+             Condition="'$(AgentSurfaceSkillCheckSeverity)' == 'warning' AND '$(_AgentSurfaceSkillCheckExitCode)' != '' AND '$(_AgentSurfaceSkillCheckExitCode)' != '0'"
+             Text="The skill reference check failed (exit code $(_AgentSurfaceSkillCheckExitCode)). Run 'generate' to update it: dotnet run -p:AgentSurfaceSkillCheck=false -- $(_AgentSurfaceSkillVerbs)generate --out-dir &quot;$(AgentSurfaceSkillOutputDirectory)&quot; $(AgentSurfaceSkillArguments)" />
   </Target>
 
   <Target Name="AgentSurfaceSkillGenerate"

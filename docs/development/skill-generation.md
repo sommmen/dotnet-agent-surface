@@ -229,7 +229,7 @@ the check cannot skip itself for a `generate` invocation. Pick one of these inst
 - Regenerate as part of the build: `dotnet build -p:AgentSurfaceSkillGenerate=true`. `AgentSurfaceSkillGenerate` wins over
   `AgentSurfaceSkillCheck`, so nothing fails; the skill is rewritten after the build.
 - Keep the check on locally without blocking: `-p:AgentSurfaceSkillCheckSeverity=warning` reports the stale skill as warning
-  `DAS003` and the build, and so `dotnet run -- generate --out-dir skill`, succeeds. Keep the default `error` in CI. A host that sets `TreatWarningsAsErrors` turns that warning into an error again.
+  `DAS003` and the build, and so `dotnet run -- generate --out-dir skill`, succeeds. Keep the default `error` in CI. `DAS003` comes from an MSBuild task, not the C# compiler, so `TreatWarningsAsErrors` does not promote it; use the MSBuild-wide `MSBuildTreatWarningsAsErrors=true` (or `MSBuildWarningsAsErrors=DAS003`) property, or the `-warnaserror` (or `-warnaserror:DAS003`) switch, to turn it back into an error.
 
 When the check fails under the default `error` severity the build prints error `DAS003` naming both escape hatches, so the way out
 is in the build output. The default behaviour is unchanged: with the check enabled and no override, a stale skill still fails the

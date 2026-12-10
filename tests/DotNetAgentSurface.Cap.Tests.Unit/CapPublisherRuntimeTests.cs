@@ -292,6 +292,24 @@ public sealed class CapPublisherRuntimeTests
     }
 
     [Fact]
+    public async Task A_deep_probe_that_ignores_its_cancellation_token_still_cannot_block_publishing()
+    {
+        var never = new TaskCompletionSource<string?>();
+        await using var provider = CapTestHost.BuildPublisherProvider(runtime: options =>
+        {
+            options.ProbeTimeout = TimeSpan.FromMilliseconds(300);
+            options.ProbeAsync = _ => never.Task;
+        });
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await CapTestHost.RunAsync(provider, PublishingCatalog(), PublishingOperation);
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"took {stopwatch.Elapsed}");
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains("did not answer the probe", Assert.Single(Events(result).Pending).Error);
+        never.SetResult(null);
+    }
+    [Fact]
     public async Task A_passing_deep_probe_publishes_normally_and_runs_once()
     {
         var calls = 0;
@@ -460,4 +478,5 @@ public sealed class CapPublisherRuntimeTests
         Assert.Single(provider.GetServices<IOperationInvocationFilter>());
     }
 }
+
 

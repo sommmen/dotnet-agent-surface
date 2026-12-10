@@ -91,7 +91,8 @@ internal sealed class CapPublishOutcomeTracker(IOptions<CapPublisherRuntimeOptio
 
         try
         {
-            return FirstLine(Task.Run(() => deeper(cancellation.Token), cancellation.Token).GetAwaiter().GetResult());
+            // WaitAsync bounds the wait even when the probe ignores its token; an abandoned probe keeps running but never blocks publishing.
+            return FirstLine(Task.Run(() => deeper(cancellation.Token)).WaitAsync(cancellation.Token).GetAwaiter().GetResult());
         }
         catch (OperationCanceledException)
         {
@@ -434,4 +435,5 @@ internal sealed class CapPublishScope(CapPublishScope? parent)
         }
     }
 }
+
 

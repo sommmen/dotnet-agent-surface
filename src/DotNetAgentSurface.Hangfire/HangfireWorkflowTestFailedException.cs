@@ -1,3 +1,4 @@
+using System.Globalization;
 using DotNetAgentSurface.Core;
 
 namespace DotNetAgentSurface.Hangfire;
@@ -34,6 +35,12 @@ public sealed class HangfireWorkflowTestFailedException : OperationException
 
         lines.Add("error:");
         lines.Add(result.Error ?? "(none)");
+        if (result.Progress.Count > 0)
+        {
+            lines.Add("progress:");
+            lines.AddRange(result.Progress.Select(static entry => $"{entry.Name}: {entry.Value.ToString(CultureInfo.InvariantCulture)} ({entry.Updates} updates)"));
+        }
+
         lines.Add("transcript:");
         lines.Add(result.Transcript.Count == 0 ? "(empty)" : result.TranscriptText.TrimEnd());
         return string.Join(Environment.NewLine, lines);

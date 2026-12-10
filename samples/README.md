@@ -351,6 +351,8 @@ same transcript persisted as a `.log` file, so it can be retrieved as an
 artifact after the process exits (e.g. from CI, or from a long-lived agent
 workspace that wants to `cat` the file instead of re-running the job).
 
+When a job also reports progress with Hangfire.Console (`WriteProgressBar`) and the host references that package, the result carries a `Progress` list before `Transcript`: one entry per bar with its `Name`, final `Value` (a percentage) and `Updates` count. It is still reported when the run fails or times out. Hangfire.Console keeps no current/total counts or intermediate values, and plain `WriteLine` text is not added to `Transcript`, which stays `ILogger` output. See [docs/hangfire.md](../docs/hangfire.md).
+
 Two important limitations to know before relying on this for debugging:
 
 - **Timeout/cancellation is cooperative only.** `options.Timeout` (default

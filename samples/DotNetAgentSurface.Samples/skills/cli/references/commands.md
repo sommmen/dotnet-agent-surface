@@ -13,7 +13,7 @@ Creates an incomplete task with a required title and optional notes.
 - `--notes` (string), optional — Optional notes about the task.
 
 ### Examples
-- `tasktracker-cli tasks add-task --title "Write docs" --notes "Include CLI skill generation"`
+- `das-samples cli tasks add-task --title "Write docs" --notes "Include CLI skill generation"`
 
 ## `tasks complete-task`
 
@@ -27,7 +27,7 @@ Marks the task identified by id as completed.
 - `--id` (int), required — The identifier of the task to complete.
 
 ### Examples
-- `tasktracker-cli tasks complete-task --id 1`
+- `das-samples cli tasks complete-task --id 1`
 
 ## `tasks list-tasks`
 
@@ -38,7 +38,7 @@ Lists all tracked tasks in ascending identifier order.
 - Category: `tasks`
 
 ### Examples
-- `tasktracker-cli tasks list-tasks`
+- `das-samples cli tasks list-tasks`
 
 ## `tasks remove-task`
 
@@ -52,4 +52,4 @@ Permanently deletes the task identified by id; invoke only after explicit user c
 - `--id` (int), required — The identifier of the task to remove.
 
 ### Examples
-- `tasktracker-cli tasks remove-task --id 1`
+- `das-samples cli tasks remove-task --id 1`

@@ -27,10 +27,10 @@ tests/
   DotNetAgentSurface.Hangfire.Tests.Unit/                   Hangfire satellite tests
   DotNetAgentSurface.SignalR.Tests.Unit/                    SignalR satellite tests
   DotNetAgentSurface.Cap.Tests.Unit/                        CAP satellite tests (in-memory CAP storage and queue)
-  DotNetAgentSurface.Hosting.Tests.Integration/             Host tests and end-to-end runs of the CliAndMcp sample
+  DotNetAgentSurface.Hosting.Tests.Integration/             Host tests and end-to-end runs of the samples dispatcher
   DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/  Opt-in SQL Server compatibility runs for the Hangfire satellite (Testcontainers)
   DotNetAgentSurface.Cap.RabbitMq.Tests.Integration/        Opt-in RabbitMQ run for the CAP satellite (DOTNETAGENTSURFACE_CAP_RABBITMQ_URI)
-samples/  Runnable sample hosts (see the Samples section)
+samples/  Runnable samples: one dispatcher app, a shared service library and a net472 sample (see the Samples section)
 docs/
   development/  Design slices and the ongoing-work tracker (linked below)
 features/

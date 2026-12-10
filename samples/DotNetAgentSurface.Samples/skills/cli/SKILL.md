@@ -1,13 +1,13 @@
 ---
 name: "tasktracker-cli"
 description: "Manage the task tracker through its generated CLI operations."
-executable: "tasktracker-cli"
+executable: "das-samples cli"
 ---
 
 # tasktracker-cli
 
-Use this skill when you need to invoke generated operations via the `tasktracker-cli` CLI.
-Run `tasktracker-cli --help` to list available commands, then read the detailed reference in [references/commands.md](references/commands.md) when you need parameter details or examples.
+Use this skill when you need to invoke generated operations via the `das-samples cli` CLI.
+Run `das-samples cli --help` to list available commands, then read the detailed reference in [references/commands.md](references/commands.md) when you need parameter details or examples.
 
 <!-- agent-surface:authored -->
 <!-- Hand-written guidance goes here: `generate` keeps this region and `check` ignores it. -->
@@ -22,8 +22,8 @@ Run `tasktracker-cli --help` to list available commands, then read the detailed 
 
 ## Examples
 
-- `tasktracker-cli tasks add-task --title "Write docs" --notes "Include CLI skill generation"`
-- `tasktracker-cli tasks complete-task --id 1`
-- `tasktracker-cli tasks list-tasks`
+- `das-samples cli tasks add-task --title "Write docs" --notes "Include CLI skill generation"`
+- `das-samples cli tasks complete-task --id 1`
+- `das-samples cli tasks list-tasks`
 
 See [references/commands.md](references/commands.md) for the full generated reference.

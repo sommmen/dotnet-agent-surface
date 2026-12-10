@@ -140,7 +140,7 @@ MSBuild property, writes normal doc comments, and the tooling picks them up.**
 
 A consuming project needs the following. This is documented for consumers in the
 [XML descriptions guide](../xml-descriptions.md), and the sample hosts
-(`Samples.Cli`, `Samples.CliAndMcp`, `Samples.Mcp`, `Samples.AspNetCore`) opt in through
+(the `cli`, `cli-and-mcp`, `mcp` and `aspnetcore` commands of `DotNetAgentSurface.Samples`) opt in through
 `UseXmlDocumentation()` or `XmlOperationDocumentationSource.ProbeAppBaseDirectory()`:
 
 ```xml

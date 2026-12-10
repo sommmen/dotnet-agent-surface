@@ -8,7 +8,7 @@ One executable can serve both surfaces. `DotNetAgentSurface.Hosting` provides
 `AgentSurfaceApplication`: `myserver` runs the MCP stdio server and `myserver cli <operation> ...` runs the
 CLI over the same `Microsoft.Extensions.Hosting` composition. See
 [docs/development/cli-adapter.md](development/cli-adapter.md#dual-surface-hosting) and
-`samples/DotNetAgentSurface.Samples.CliAndMcp`. A `string` result is printed verbatim; flags accept
+`samples/DotNetAgentSurface.Samples` (`cli-and-mcp`). A `string` result is printed verbatim; flags accept
 `--name=value`, bare booleans, `--no-name`, kebab-case names, `@file` and `-` (stdin) values.
 
 CLI operation output defaults to token-efficient TOON. Use `--output json` for compact JSON (or `--output toon` explicitly). For object lists, `--fields name,id` selects output fields. By default list items are trimmed to 4 scalar columns at every depth, ranked so identifying fields come first (`id`, `key`, `code`, `name`, `title`, `number`, `status`, `state`, `type`, `email`, then names ending in `Name`, `Number`, `Code`, `Status` or `Title`, then other scalars, and last foreign keys ending in `Id` and `*Url`/`*Uri`), taken from the union of properties across the items; when columns were dropped the result carries a `columns` note. Long strings are truncated. `--full` keeps every column of every list item (including nested objects and lists) and does not truncate strings. Plain `--fields` names apply to the primary list: the top-level list, otherwise the first (shallowest) list of objects in the result (an empty list counts only in a list-response shape: a paging sibling such as `totalCount`, 

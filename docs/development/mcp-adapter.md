@@ -79,4 +79,4 @@ such as a missing confirmation policy; it returns a failed result and the adapte
 report it (`IsError = true` / exit code 1). An `OperationException` thrown by an
 operation is shown to the caller verbatim, newlines included.
 
-See also: the [`tasktracker-mcp` sample](../../samples/README.md), which hosts `McpOperationServer` over stdio.
+See also: the [`mcp` command of the samples dispatcher](../../samples/README.md), which hosts `McpOperationServer` over stdio.

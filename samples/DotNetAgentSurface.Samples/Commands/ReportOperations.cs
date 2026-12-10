@@ -2,7 +2,7 @@ using System.Text;
 using DotNetAgentSurface.Core;
 using Microsoft.Extensions.Logging;
 
-namespace DotNetAgentSurface.Samples.CliAndMcp;
+namespace DotNetAgentSurface.Samples.Commands;
 
 /// <summary>
 /// A service that is only <see cref="IAsyncDisposable"/>. A host that disposes synchronously throws for it, so it
@@ -13,6 +13,7 @@ public sealed class AuditLog : IAsyncDisposable
     private readonly object _gate = new();
     private readonly List<string> _entries = [];
 
+    /// <summary>Gets the number of recorded entries.</summary>
     public int Count
     {
         get
@@ -24,6 +25,7 @@ public sealed class AuditLog : IAsyncDisposable
         }
     }
 
+    /// <summary>Records one audit entry.</summary>
     public void Record(string entry)
     {
         lock (_gate)
@@ -32,6 +34,7 @@ public sealed class AuditLog : IAsyncDisposable
         }
     }
 
+    /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
         lock (_gate)

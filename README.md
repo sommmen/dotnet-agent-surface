@@ -106,7 +106,7 @@ Descriptions can come from XML comments instead of repeating them in the attribu
 ## Requirements
 
 - Building this repository needs the .NET SDK pinned in [global.json](global.json).
-- `Core`, `CommandLine` and `Mcp` multi-target `net10.0;netstandard2.0`, which covers .NET Framework 4.6.1+; the `LegacyDesktop` sample validates that path on a real `net472` host. The other packages target `net10.0`.
+- `Core`, `CommandLine` and `Mcp` multi-target `net10.0;netstandard2.0`, which covers .NET Framework 4.6.1+; the `LegacyDesktop` sample (a separate project, because it cannot join the `net10.0` dispatcher) validates that path on a real `net472` host. The other packages target `net10.0`.
 - Built on the [MCP C# SDK](https://www.nuget.org/packages/ModelContextProtocol/), [System.CommandLine](https://www.nuget.org/packages/System.CommandLine) and [NJsonSchema](https://www.nuget.org/packages/NJsonSchema/).
 
 ## Design principles
@@ -129,7 +129,7 @@ Descriptions can come from XML comments instead of repeating them in the attribu
 
 ## Where next
 
-- [Samples](samples/README.md): runnable hosts for every surface, with commands.
+- [Samples](samples/README.md): one runnable dispatcher with a command per surface, plus the `net472` sample, with commands.
 - [CLI output, flags and hosting](docs/cli-usage.md), [ASP.NET Core API Explorer](docs/aspnetcore.md), [Hangfire](docs/hangfire.md), [CAP](docs/cap.md), [XML descriptions](docs/xml-descriptions.md).
 - [Testing prerelease packages](docs/prerelease-packages.md) and the [local package workflow](docs/local-packages.md).
 - [DEVELOPMENT.md](DEVELOPMENT.md): architecture, build, test and design documents in [docs/development](docs/development).

@@ -7,6 +7,7 @@ namespace DotNetAgentSurface.Hosting.Tests.Integration;
 public sealed class SampleHostEndToEndTests
 {
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(60);
+    private static readonly string[] Commands = ["cli", "mcp", "cli-and-mcp", "hangfire", "hangfire-cli", "aspnetcore", "signalr"];
 
     [Fact]
     public async Task Long_string_result_is_written_byte_identical_and_alone_on_stdout()
@@ -115,7 +116,7 @@ public sealed class SampleHostEndToEndTests
             var skill = await File.ReadAllTextAsync(Path.Combine(directory, "SKILL.md"), TestContext.Current.CancellationToken);
             Assert.Contains("## Global options", skill);
             Assert.Contains("--audit-name <value>", skill);
-            Assert.Contains("tasktracker cli", skill);
+            Assert.Contains("das-samples cli-and-mcp cli", skill);
             var commands = await File.ReadAllTextAsync(Path.Combine(directory, "references", "commands", "reports.md"), TestContext.Current.CancellationToken);
             Assert.Contains("`--audit-name`", commands);
             Assert.DoesNotContain("load-context", commands);
@@ -150,6 +151,7 @@ public sealed class SampleHostEndToEndTests
             }
         }
     }
+
     [Fact]
     public async Task Default_mode_serves_mcp_with_only_protocol_traffic_on_stdout()
     {
@@ -161,7 +163,7 @@ public sealed class SampleHostEndToEndTests
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(RunTimeout);
-        using var process = Process.Start(CreateStartInfo([]))!;
+        using var process = Process.Start(CreateStartInfo(["cli-and-mcp"]))!;
         using var killOnCancel = timeout.Token.Register(static state => KillTree((Process)state!), process);
         var stderr = ReadAllAsync(process.StandardError.BaseStream);
         await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
@@ -175,7 +177,8 @@ public sealed class SampleHostEndToEndTests
 
         process.StandardInput.Close();
         await process.WaitForExitAsync(timeout.Token);
-        await stderr;        Assert.Equal(0, process.ExitCode);
+        await stderr;
+        Assert.Equal(0, process.ExitCode);
         Assert.Equal(3, lines.Count);
         Assert.All(lines, line => Assert.StartsWith("{", line));
         var tools = Assert.Single(lines, line => line.Contains("\"id\":2", StringComparison.Ordinal));
@@ -185,7 +188,109 @@ public sealed class SampleHostEndToEndTests
         Assert.Contains("# Report", call);
     }
 
-    private static async Task<RunResult> RunAsync(params string[] args)
+    [Fact]
+    public async Task No_arguments_and_help_list_every_command_and_exit_zero()
+    {
+        foreach (var args in new[] { Array.Empty<string>(), ["--help"], ["-h"] })
+        {
+            var result = await RunDispatcherAsync(args);
+
+            Assert.Equal(0, result.ExitCode);
+            var stdout = Encoding.UTF8.GetString(result.StdOut);
+            foreach (var command in Commands)
+            {
+                Assert.Contains($"  {command} ", stdout);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("cli")]
+    [InlineData("mcp")]
+    [InlineData("cli-and-mcp")]
+    [InlineData("hangfire")]
+    [InlineData("hangfire-cli")]
+    [InlineData("aspnetcore")]
+    [InlineData("signalr")]
+    public async Task Command_help_prints_its_usage_and_exits_zero(string command)
+    {
+        var result = await RunDispatcherAsync(command, "--help");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.StartsWith($"Usage: das-samples {command}", Encoding.UTF8.GetString(result.StdOut));
+    }
+
+    [Fact]
+    public async Task Unknown_command_exits_two_with_usage_on_stderr()
+    {
+        var result = await RunDispatcherAsync("nope");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Empty(result.StdOut);
+        Assert.Contains("Unknown command 'nope'.", Encoding.UTF8.GetString(result.StdErr));
+    }
+
+    [Theory]
+    [InlineData("hangfire")]
+    [InlineData("mcp")]
+    [InlineData("signalr")]
+    public async Task Bad_option_exits_two_with_usage_on_stderr(string command)
+    {
+        var result = await RunDispatcherAsync(command, "--bogus");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains($"Usage: das-samples {command}", Encoding.UTF8.GetString(result.StdErr));
+    }
+
+    [Fact]
+    public async Task Cli_command_runs_a_task_operation()
+    {
+        var result = await RunDispatcherAsync("cli", "tasks", "add-task", "--title", "Write docs");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("Title: Write docs", Encoding.UTF8.GetString(result.StdOut));
+    }
+
+    [Fact]
+    public async Task Hangfire_cli_denies_an_unconfirmed_trigger_and_allows_a_confirmed_one()
+    {
+        var denied = await RunDispatcherAsync("hangfire-cli", "Hangfire", "trigger-recurring-hangfire", "--jobId", "nightly-cleanup");
+        var confirmed = await RunDispatcherAsync("hangfire-cli", "Hangfire", "trigger-recurring-hangfire", "--jobId", "nightly-cleanup", "--confirm");
+
+        Assert.Equal(1, denied.ExitCode);
+        Assert.Equal(0, confirmed.ExitCode);
+        Assert.Contains("Status: enqueued", Encoding.UTF8.GetString(confirmed.StdOut));
+    }
+
+    [Fact]
+    public async Task Hangfire_command_prints_its_walkthrough_and_exits_zero()
+    {
+        var result = await RunDispatcherAsync("hangfire");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("=== 4. Chaining a follow-up job", Encoding.UTF8.GetString(result.StdOut));
+    }
+
+    [Fact]
+    public async Task Aspnetcore_command_runs_an_operation_through_the_cli_and_exits()
+    {
+        var result = await RunDispatcherAsync("aspnetcore", "tasks", "list-tasks");
+
+        Assert.Equal(0, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task Skill_snapshots_of_the_cli_and_hangfire_cli_commands_are_current()
+    {
+        var cli = await RunDispatcherAsync("cli", "check", "--output", Metadata("TaskTrackerSkillSnapshotPath"));
+        var hangfire = await RunDispatcherAsync("hangfire-cli", "check", "--output", Metadata("HangfireCliSkillSnapshotPath"));
+
+        Assert.True(cli.ExitCode == 0, Encoding.UTF8.GetString(cli.StdErr));
+        Assert.True(hangfire.ExitCode == 0, Encoding.UTF8.GetString(hangfire.StdErr));
+    }
+    private static Task<RunResult> RunAsync(params string[] args) => RunDispatcherAsync(["cli-and-mcp", .. args]);
+
+    private static async Task<RunResult> RunDispatcherAsync(params string[] args)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(RunTimeout);
@@ -211,12 +316,17 @@ public sealed class SampleHostEndToEndTests
         {
         }
     }
+
+    private static string Metadata(string key) => typeof(SampleHostEndToEndTests).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(attribute => attribute.Key == key).Value!;
+
     private static ProcessStartInfo CreateStartInfo(string[] args)
     {
         var path = typeof(SampleHostEndToEndTests).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "SampleHostPath").Value!;
-        Assert.True(File.Exists(path), $"Sample host was not built at '{path}'.");
+        Assert.True(File.Exists(path), $"The samples dispatcher was not built at '{path}'.");
 
         var startInfo = new ProcessStartInfo("dotnet")
         {

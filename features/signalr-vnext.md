@@ -140,3 +140,53 @@ policies, and decides which catalog surfaces are exposed.
    `DotNetAgentSurface.Samples.SignalR` host maps a Hub and composes the send
    catalog from a typed `IHubContext<THub>`, documented in
    [`samples/README.md`](../samples/README.md).
+
+## Client-to-server hub calls
+
+`AddSignalRClientHub(hubName, url, hub => ...)` lets a host opt in, method by
+method, to calling its own hub through a real SignalR client connection. This
+is the opposite direction to the send operations above and does **not** reverse
+the "no Hub reflection" rule: nothing is discovered, and a hub method becomes an
+operation only when the host registers it.
+
+```csharp
+catalog.AddSignalRClientHub("management", new Uri("http://localhost:5000/hubs/management"), hub =>
+{
+    hub.Options.ConfigureConnection = (connection, services) =>
+        connection.AccessTokenProvider = () => tokens.GetAsync();   // host-owned credential
+    hub.Invoke<GetOrdersRequest, GetOrdersResult>("GetOrders", method =>
+    {
+        method.SafetyLevel = AgentSafetyLevel.Safe;
+        method.CaptureCallerEvent("OrdersProgress");
+    });
+    hub.Stream<WatchRequest, OrderChange>("WatchOrders", method => method.MaxItems = 50);
+});
+```
+
+Each registered method becomes `signalr-{hub}-{method}` (kebab-case; override
+with `OperationName`). Hub names, URL, method names and credentials are fixed at
+registration; the operation's inputs are only the method arguments.
+
+- **Real pipeline.** Every call opens one `HubConnection`, so authentication,
+  `[Authorize]`, hub filters and `OnConnectedAsync`/`OnDisconnectedAsync` run as
+  for any client. The library fabricates no identity and bypasses nothing; the
+  host supplies credentials in `ConfigureConnection`. A 401/403 becomes an
+  `OperationException` ("rejected the credentials or the caller is not authorized").
+- **Endpoint safety.** The URL must be loopback `http`/`https` unless
+  `AllowNonLoopbackEndpoint` is set (then `https` is required); embedded URL
+  credentials are rejected; redirects and cross-origin requests are refused, so a
+  credential is never sent elsewhere.
+- **Results.** `SignalRClientInvocationResult<T>` carries the return value and any
+  caller events listed with `CaptureCallerEvent` (at most `MaxCapturedEvents`,
+  `EventsTruncated` set on overflow). `Stream` returns
+  `SignalRClientStreamResult<T>` ending at completion, `MaxItems` or the timeout.
+  Use `object` for a hub method that returns nothing.
+- **Configuration errors.** An invalid hub name, an unsafe URL or a hub with no methods throws `ArgumentException` or `InvalidOperationException` from `AddSignalRClientHub` itself, at registration, never from an operation. Hosts that build the catalog on every command (including `--help`) should validate the URL first or treat this as a startup configuration error.
+- **Bounds and cleanup.** Connecting and the call share one timeout (default
+  30 s, per hub or method); caller cancellation and the timeout both cancel the
+  call, and the connection is always stopped and disposed.
+- **Safety.** Operations default to `Confirm`; a read-only method can be marked
+  `Safe`. Long-lived subscriptions are out of scope: a stream is collected within
+  its limits and then closed.
+
+

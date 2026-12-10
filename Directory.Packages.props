@@ -20,6 +20,7 @@
     <MinMicrosoftExtensionsAIAbstractionsVersion>10.0.0</MinMicrosoftExtensionsAIAbstractionsVersion>
     <MinSystemTextJsonVersion>10.0.16</MinSystemTextJsonVersion>
     <MinHangfireCoreVersion>1.8.0</MinHangfireCoreVersion>
+    <MinAspNetCoreSignalRClientVersion>10.0.0</MinAspNetCoreSignalRClientVersion>
     <MinDotNetCoreCapVersion>10.0.0</MinDotNetCoreCapVersion>
   </PropertyGroup>
 
@@ -33,6 +34,7 @@
     <PackageVersion Include="Hangfire.InMemory" Version="1.0.0" />
     <PackageVersion Include="Hangfire.SqlServer" Version="1.8.25" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="$(MinAspNetCoreSignalRClientVersion)" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(MinMicrosoftExtensionsAIAbstractionsVersion)" />
@@ -70,3 +72,4 @@
     <PackageVersion Update="System.Text.Json" Version="$(MinSystemTextJsonVersion)" />
   </ItemGroup>
 </Project>
+

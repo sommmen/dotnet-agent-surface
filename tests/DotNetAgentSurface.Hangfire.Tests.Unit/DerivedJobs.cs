@@ -20,10 +20,12 @@ public sealed class ShopJobContext(PerformContext context, ILogger logger)
 {
     public ILogger Logger { get; } = logger;
 
+    public PerformContext Performance { get; } = context;
+
     public void WriteLine(string message)
     {
-        context.WriteLine(message);
-        context.WriteProgressBar("progress").SetValue(100);
+        Performance.WriteLine(message);
+        Performance.WriteProgressBar("progress").SetValue(100);
         Logger.LogInformation("{Message}", message);
     }
 }
@@ -153,4 +155,29 @@ public sealed class IntermediateDerivedJob(PerformContext context, ILogger<Inter
     : IntermediateJobBase<IntermediateDerivedJob>(context, logger)
 {
     protected override Task ExecuteAsync(ShopJobContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+public sealed class ProgressOnlyJob(PerformContext context, ILogger<ProgressOnlyJob> logger)
+    : ShopJobBase<ProgressOnlyJob>(context, logger)
+{
+    protected override Task ExecuteAsync(ShopJobContext context, CancellationToken cancellationToken)
+    {
+        var import = context.Performance.WriteProgressBar("import");
+        import.SetValue(25);
+        import.SetValue(60);
+        import.SetValue(100);
+        context.Performance.WriteProgressBar(0).SetValue(50);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class FailingProgressJob(PerformContext context, ILogger<FailingProgressJob> logger)
+    : ShopJobBase<FailingProgressJob>(context, logger)
+{
+    protected override Task ExecuteAsync(ShopJobContext context, CancellationToken cancellationToken)
+    {
+        context.Performance.WriteLine("console only line");
+        context.Performance.WriteProgressBar("export", 0).SetValue(40);
+        throw new InvalidOperationException("export interrupted");
+    }
 }

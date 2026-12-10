@@ -176,7 +176,17 @@ public sealed class SkillCheckBuildTests(SkillCheckBuildTests.HostFixture host) 
             using var killOnCancel = timeout.Token.Register(static state => KillTree((Process)state!), process);
             var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
             var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
-            await process.WaitForExitAsync(timeout.Token);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                KillTree(process);
+                var partial = await DrainAsync(stdout) + await DrainAsync(stderr);
+                throw new TimeoutException($"The build did not finish within {BuildTimeout}. Partial output:{Environment.NewLine}{partial}");
+            }
+
             return new BuildResult(process.ExitCode, await stdout + await stderr);
         }
 
@@ -186,8 +196,20 @@ public sealed class SkillCheckBuildTests(SkillCheckBuildTests.HostFixture host) 
             {
                 Directory.Delete(_directory, recursive: true);
             }
-            catch (IOException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
+            }
+        }
+
+        private static async Task<string> DrainAsync(Task<string> read)
+        {
+            try
+            {
+                return await read.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                return string.Empty;
             }
         }
 

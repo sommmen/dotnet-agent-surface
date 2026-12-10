@@ -6,43 +6,62 @@ using Microsoft.AspNetCore.SignalR.Client;
 
 namespace DotNetAgentSurface.SignalR;
 
-internal sealed record SignalRClientTarget(string Hub, Uri Url, SignalRClientHubOptions Options);
+internal sealed record SignalRClientTarget(string Hub, Func<IServiceProvider, Uri> UrlFactory, SignalRClientHubOptions Options)
+{
+    internal Uri ResolveUrl(IServiceProvider services) =>
+        SignalRClientRunner.ValidateUrl(UrlFactory(services), Options);
+}
 
 internal static class SignalRClientRunner
 {
     internal static SignalRClientTarget CreateTarget(string hubName, Uri url, SignalRClientHubOptions options)
     {
-        if (!url.IsAbsoluteUri || url.Scheme is not ("http" or "https"))
+        ValidateOptions(options);
+        ValidateUrl(url, options);
+        return new SignalRClientTarget(hubName, _ => url, options);
+    }
+
+    internal static SignalRClientTarget CreateTarget(string hubName, Func<IServiceProvider, Uri> urlFactory, SignalRClientHubOptions options)
+    {
+        ValidateOptions(options);
+        return new SignalRClientTarget(hubName, urlFactory, options);
+    }
+
+    private static void ValidateOptions(SignalRClientHubOptions options)
+    {
+        if (options.Timeout <= TimeSpan.Zero)
         {
-            throw new ArgumentException("The SignalR hub URL must be an absolute http or https URL.", nameof(url));
+            throw new AgentSurfaceConfigurationException("The SignalR hub Timeout must be positive.");
+        }
+    }
+
+    internal static Uri ValidateUrl(Uri? url, SignalRClientHubOptions options)
+    {
+        if (url is null || !url.IsAbsoluteUri || url.Scheme is not ("http" or "https"))
+        {
+            throw new AgentSurfaceConfigurationException("The SignalR hub URL must be an absolute http or https URL.");
         }
 
         if (!string.IsNullOrEmpty(url.UserInfo))
         {
-            throw new ArgumentException("The SignalR hub URL must not embed credentials.", nameof(url));
+            throw new AgentSurfaceConfigurationException("The SignalR hub URL must not embed credentials.");
         }
 
         if (!url.IsLoopback)
         {
             if (!options.AllowNonLoopbackEndpoint)
             {
-                throw new ArgumentException("The SignalR hub URL must be a loopback address unless AllowNonLoopbackEndpoint is set.", nameof(url));
+                throw new AgentSurfaceConfigurationException("The SignalR hub URL must be a loopback address unless AllowNonLoopbackEndpoint is set.");
             }
 
             if (url.Scheme != "https")
             {
-                throw new ArgumentException("A non-loopback SignalR hub URL must use https.", nameof(url));
+                throw new AgentSurfaceConfigurationException("A non-loopback SignalR hub URL must use https.");
             }
         }
 
-        if (options.Timeout <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(options), "The hub Timeout must be positive.");
-        }
-
-        return new SignalRClientTarget(hubName, url, options);
+        return url;
     }
-
     internal static async Task<SignalRClientInvocationResult<TResult>> InvokeAsync<TResult>(
         SignalRClientTarget target,
         string method,
@@ -53,8 +72,9 @@ internal static class SignalRClientRunner
     {
         using var timeout = CreateTimeout(target, options);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var url = target.ResolveUrl(services);
         var events = new CapturedEvents(options.MaxCapturedEvents);
-        var connection = Build(target, options, services, events);
+        var connection = Build(target, url, options, services, events);
         try
         {
             await StartAsync(connection, target, cancellationToken, timeout, linked.Token).ConfigureAwait(false);
@@ -83,8 +103,9 @@ internal static class SignalRClientRunner
     {
         using var timeout = CreateTimeout(target, options);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var url = target.ResolveUrl(services);
         var events = new CapturedEvents(0);
-        var connection = Build(target, options, services, events);
+        var connection = Build(target, url, options, services, events);
         var items = new List<TItem>();
         var end = SignalRStreamEnd.Completed;
         try
@@ -122,10 +143,10 @@ internal static class SignalRClientRunner
     private static CancellationTokenSource CreateTimeout(SignalRClientTarget target, SignalRClientMethodOptions options) =>
         new(options.Timeout ?? target.Options.Timeout);
 
-    private static HubConnection Build(SignalRClientTarget target, SignalRClientMethodOptions options, IServiceProvider services, CapturedEvents events)
+    private static HubConnection Build(SignalRClientTarget target, Uri url, SignalRClientMethodOptions options, IServiceProvider services, CapturedEvents events)
     {
         var connection = new HubConnectionBuilder()
-            .WithUrl(target.Url, connectionOptions =>
+            .WithUrl(url, connectionOptions =>
             {
                 connectionOptions.HttpMessageHandlerFactory = inner =>
                 {
@@ -134,7 +155,7 @@ internal static class SignalRClientRunner
                         handler.AllowAutoRedirect = false;
                     }
 
-                    return new SameOriginHandler(inner, target.Url);
+                    return new SameOriginHandler(inner, url);
                 };
                 target.Options.ConfigureConnection?.Invoke(connectionOptions, services);
             })
@@ -180,9 +201,28 @@ internal static class SignalRClientRunner
             return new OperationException($"SignalR hub '{target.Hub}' {reason}.", exception);
         }
 
-        return new OperationException($"Could not connect to SignalR hub '{target.Hub}'.", exception);
+        return new OperationException($"Could not connect to SignalR hub '{target.Hub}': {Categorize(exception)}.", exception);
     }
 
+    private static string Categorize(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            switch (current)
+            {
+                case System.Security.Authentication.AuthenticationException:
+                    return "TLS handshake failed";
+                case System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused }:
+                    return "connection refused";
+                case System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData or System.Net.Sockets.SocketError.TryAgain }:
+                    return "host name could not be resolved";
+                case System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.TimedOut }:
+                    return "connection timed out";
+            }
+        }
+
+        return "connection failed";
+    }
     private static Exception? Translate(Exception exception, SignalRClientTarget target, string method, CancellationToken caller, CancellationTokenSource timeout)
     {
         switch (exception)
@@ -293,5 +333,6 @@ internal static class SignalRClientRunner
         }
     }
 }
+
 
 

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DotNetAgentSurface.Core;
 
 namespace DotNetAgentSurface.SignalR;
@@ -19,12 +18,12 @@ public static class SignalRClientOperationCatalogBuilderExtensions
     /// <param name="hubName">A short name for the hub (letters, digits, <c>-</c>, <c>_</c>, <c>.</c>); it becomes part of each operation name.</param>
     /// <param name="url">The hub endpoint. Must be a loopback address unless <see cref="SignalRClientHubOptions.AllowNonLoopbackEndpoint"/> is set, in which case it must use https.</param>
     /// <param name="configure">Registers the callable methods and the hub options.</param>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="AgentSurfaceConfigurationException">
     /// Thrown while registering (not when an operation runs) when the hub name or URL is invalid, for example a non-loopback
-    /// URL without <see cref="SignalRClientHubOptions.AllowNonLoopbackEndpoint"/>. A host should let it surface as a startup
-    /// configuration error, or validate the URL first.
+    /// URL without <see cref="SignalRClientHubOptions.AllowNonLoopbackEndpoint"/>, or when no method was registered. It derives
+    /// from <see cref="ArgumentException"/>, and <c>AgentSurfaceCliHost</c> reports it as a one-line usage error (exit code 2).
+    /// Use the <see cref="Func{IServiceProvider, Uri}"/> overload to defer URL validation until an operation runs.
     /// </exception>
-    /// <exception cref="InvalidOperationException">Thrown when no method was registered on the hub.</exception>
     public static OperationCatalogBuilder AddSignalRClientHub(
         this OperationCatalogBuilder builder,
         string hubName,
@@ -33,8 +32,34 @@ public static class SignalRClientOperationCatalogBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
+        ArgumentNullException.ThrowIfNull(url);
 
-        var hub = new SignalRClientHubBuilder(hubName, url);
+        var hub = new SignalRClientHubBuilder(hubName, url, null);
+        configure(hub);
+        hub.Apply(builder);
+        return builder;
+    }
+    /// <summary>
+    /// Adds the same opt-in operations as the <see cref="Uri"/> overload, but resolves the hub endpoint from the service provider
+    /// each time an operation runs, so registering needs no configuration and a missing or unsafe endpoint is reported as an
+    /// <see cref="AgentSurfaceConfigurationException"/> (a usage error) by the operation that needs it, never while
+    /// building the catalog. The resolved URL is validated exactly like a fixed one.
+    /// </summary>
+    /// <param name="builder">The catalog builder.</param>
+    /// <param name="hubName">A short name for the hub (letters, digits, <c>-</c>, <c>_</c>, <c>.</c>); it becomes part of each operation name.</param>
+    /// <param name="urlFactory">Returns the hub endpoint. The provider is the one passed to the invocation.</param>
+    /// <param name="configure">Registers the callable methods and the hub options.</param>
+    public static OperationCatalogBuilder AddSignalRClientHub(
+        this OperationCatalogBuilder builder,
+        string hubName,
+        Func<IServiceProvider, Uri> urlFactory,
+        Action<SignalRClientHubBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(configure);
+        ArgumentNullException.ThrowIfNull(urlFactory);
+
+        var hub = new SignalRClientHubBuilder(hubName, null, urlFactory);
         configure(hub);
         hub.Apply(builder);
         return builder;
@@ -45,24 +70,28 @@ public static class SignalRClientOperationCatalogBuilderExtensions
 public sealed class SignalRClientHubBuilder
 {
     private readonly string _hubName;
-    private readonly Uri _url;
+    private readonly Uri? _url;
+    private readonly Func<IServiceProvider, Uri>? _urlFactory;
     private readonly List<Action<OperationCatalogBuilder, SignalRClientHubOptions>> _registrations = [];
 
-    internal SignalRClientHubBuilder(string hubName, Uri url)
+    internal SignalRClientHubBuilder(string hubName, Uri? url, Func<IServiceProvider, Uri>? urlFactory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(hubName);
-        ArgumentNullException.ThrowIfNull(url);
+        if (string.IsNullOrWhiteSpace(hubName))
+        {
+            throw new AgentSurfaceConfigurationException("A hub name is required.");
+        }
 
         foreach (var character in hubName)
         {
             if (!char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_' or '.'))
             {
-                throw new ArgumentException("A hub name may contain only letters, digits, '-', '_' and '.'.", nameof(hubName));
+                throw new AgentSurfaceConfigurationException("A hub name may contain only letters, digits, '-', '_' and '.'.");
             }
         }
 
         _hubName = hubName;
         _url = url;
+        _urlFactory = urlFactory;
     }
 
     /// <summary>Gets the hub options. They apply to every registered method regardless of registration order.</summary>
@@ -75,7 +104,7 @@ public sealed class SignalRClientHubBuilder
         var methodOptions = Prepare(method, configure, out var operationName);
         _registrations.Add((catalog, hubOptions) =>
         {
-            var target = SignalRClientRunner.CreateTarget(_hubName, _url, hubOptions);
+            var target = CreateTarget(hubOptions);
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Calls", method),
@@ -93,7 +122,7 @@ public sealed class SignalRClientHubBuilder
         var methodOptions = Prepare(method, configure, out var operationName);
         _registrations.Add((catalog, hubOptions) =>
         {
-            var target = SignalRClientRunner.CreateTarget(_hubName, _url, hubOptions);
+            var target = CreateTarget(hubOptions);
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Calls", method),
@@ -114,7 +143,7 @@ public sealed class SignalRClientHubBuilder
         var methodOptions = PrepareStream(method, configure, out var operationName);
         _registrations.Add((catalog, hubOptions) =>
         {
-            var target = SignalRClientRunner.CreateTarget(_hubName, _url, hubOptions);
+            var target = CreateTarget(hubOptions);
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Collects the stream of", method),
@@ -131,7 +160,7 @@ public sealed class SignalRClientHubBuilder
         var methodOptions = PrepareStream(method, configure, out var operationName);
         _registrations.Add((catalog, hubOptions) =>
         {
-            var target = SignalRClientRunner.CreateTarget(_hubName, _url, hubOptions);
+            var target = CreateTarget(hubOptions);
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Collects the stream of", method),
@@ -142,11 +171,16 @@ public sealed class SignalRClientHubBuilder
         return this;
     }
 
+    private SignalRClientTarget CreateTarget(SignalRClientHubOptions hubOptions) =>
+        _urlFactory is not null
+            ? SignalRClientRunner.CreateTarget(_hubName, _urlFactory, hubOptions)
+            : SignalRClientRunner.CreateTarget(_hubName, _url!, hubOptions);
+
     internal void Apply(OperationCatalogBuilder catalog)
     {
         if (_registrations.Count == 0)
         {
-            throw new InvalidOperationException($"Hub '{_hubName}' has no registered methods; opt in to at least one.");
+            throw new AgentSurfaceConfigurationException($"Hub '{_hubName}' has no registered methods; opt in to at least one.");
         }
 
         foreach (var registration in _registrations)
@@ -169,7 +203,7 @@ public sealed class SignalRClientHubBuilder
         configure?.Invoke(options);
         if (options.MaxItems < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(configure), "MaxItems must be at least 1.");
+            throw new AgentSurfaceConfigurationException("MaxItems must be at least 1.");
         }
 
         operationName = ValidateAndName(method, options);
@@ -181,12 +215,12 @@ public sealed class SignalRClientHubBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         if (options.MaxCapturedEvents < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(options), "MaxCapturedEvents must not be negative.");
+            throw new AgentSurfaceConfigurationException("MaxCapturedEvents must not be negative.");
         }
 
         if (options.Timeout is { } timeout && timeout <= TimeSpan.Zero)
         {
-            throw new ArgumentOutOfRangeException(nameof(options), "Timeout must be positive.");
+            throw new AgentSurfaceConfigurationException("Timeout must be positive.");
         }
 
         return options.OperationName ?? $"signalr-{OperationNaming.ToKebabCase(_hubName)}-{OperationNaming.ToKebabCase(method)}";
@@ -202,4 +236,6 @@ public sealed class SignalRClientHubBuilder
         method.ConfigureOperation?.Invoke(registration);
     }
 }
+
+
 

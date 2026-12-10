@@ -35,6 +35,15 @@ versioning and removals go through a deprecation cycle.
 
 - The seven `net10.0` sample hosts (`Samples.Cli`, `Samples.Mcp`, `Samples.CliAndMcp`, `Samples.Hangfire`, `Samples.Hangfire.Cli`, `Samples.AspNetCore`, `Samples.SignalR`) are now one dispatcher app, `samples/DotNetAgentSurface.Samples` (`das-samples`), with the sub-commands `cli`, `mcp`, `cli-and-mcp`, `hangfire`, `hangfire-cli`, `aspnetcore` and `signalr` ([#142](https://github.com/sommmen/dotnet-agent-surface/issues/142)). No arguments or `--help` lists the commands and exits 0, `<command> --help` prints that command's usage and exits 0, an unknown command or bad option prints usage to stderr and exits 2, and any other failure exits 1. Run `dotnet run --project samples/DotNetAgentSurface.Samples -- <command>`; the web and stdio commands (`mcp`, `cli-and-mcp` without a verb, `aspnetcore`, `signalr`) are long-running, and `--urls <url>` picks the web address. `Samples.LegacyDesktop` stays a separate `net472` project and now follows the same exit-code contract. The checked-in skill snapshots moved to `samples/DotNetAgentSurface.Samples/skills/cli` and `.../skills/hangfire-cli`, and their executable is now `das-samples cli` / `das-samples hangfire-cli`. See [samples/README.md](samples/README.md).
 
+### Added (AgentSurfaceCliHost adoption)
+
+- `AgentSurfaceCliHost.RunAsync` has an overload that takes `Func<AgentSurfaceCliContext, ...>` catalog and services factories, so an existing application can become an agent CLI without starting it for help, `generate`, `check` or `skill`. New opt-in options: `Credential` (global flag, environment-variable fallback and an optional async `Resolver` that runs only when an operation runs, flowing into `OperationInvocationContext.Credential` and a `CliCredentialAccessor`), `Flags` and `OnFlagsParsed` (consumer flags stripped before parsing and listed in the skill), `ResolveFiltersFromServices`, `Environment` (`AgentSurfaceCliEnvironmentGuard` with `RefusedEnvironments` and an override variable, exit 1 before anything is built), `CatalogOnlyCommands` and `SkillGlobalOptions`. `AgentSurfaceCliHost.IsCatalogOnly(args, extraCommands, globalOptions)` is public. `OperationCommandLineOptions.InvocationContextResolver` lets an adapter host resolve the invocation context only once an operation is about to run. See [docs/cli-usage.md](docs/cli-usage.md#adopting-runasync-without-starting-the-application).
+- `AgentSurfaceConfigurationException` (`DotNetAgentSurface.Core`, derives from `ArgumentException`): `AgentSurfaceCliHost` and the command-line adapter report it as a one-line usage error (exit 2), and the default exception mapper marks it a usage failure.
+
+### Added (DotNetAgentSurface.SignalR)
+
+- `AddSignalRClientHub` has an overload that takes `Func<IServiceProvider, Uri>`, validated when the operation runs, and now throws `AgentSurfaceConfigurationException` (still an `ArgumentException`) for a bad hub name, URL, option or an empty hub. Connection failures name the category (connection refused, host name could not be resolved, TLS handshake failed, connection timed out) without the URL.
+
 ### Added (DotNetAgentSurface.CommandLine build targets)
 
 - New `AgentSurfaceSkillCheckSeverity` MSBuild property (`error` default, or `warning`) for the opt-in `AgentSurfaceSkillCheck` ([#156](https://github.com/sommmen/dotnet-agent-surface/issues/156)). `error` keeps today's behaviour (a stale skill fails the build); `warning` reports it as build warning `DAS003` so `dotnet run -- generate` still works with the check on. Any other value fails the build with error `DAS002`. A failing check under `error` now also prints error `DAS003` naming the escape hatches `-p:AgentSurfaceSkillGenerate=true` and `-p:AgentSurfaceSkillCheck=false`. The exit code of a failing build is unchanged, but the build log gains the `DAS003` error line. See [docs/development/skill-generation.md](docs/development/skill-generation.md#troubleshooting-a-stale-skill-blocks-generate).
@@ -658,4 +667,5 @@ Versions prior to `0.1.14-preview` (`0.1.1-preview` through `0.1.13-preview`,
 PRs [#3](https://github.com/sommmen/dotnet-agent-surface/pull/3)–[#14](https://github.com/sommmen/dotnet-agent-surface/pull/14))
 predate this changelog and predate the first Hangfire satellite APIs; see the git history
 for their details.
+
 

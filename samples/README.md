@@ -49,6 +49,8 @@ processes. A command marked long-running keeps running until you stop it.
 | `DotNetAgentSurface.Samples` | `cli-and-mcp cli --audit-name nightly reports export-report --lines 3` | A global option injected into an operation, and a `string` result printed verbatim | nothing |
 | `DotNetAgentSurface.Samples` | `cli-and-mcp version` | A host-owned verb | nothing |
 | `DotNetAgentSurface.Samples` | `cli-and-mcp cli skill generate --out-dir skill` / `cli-and-mcp cli skill check --out-dir skill` | Skill generation and drift check built into the host | nothing |
+| `DotNetAgentSurface.Samples` | `run-async --auto-login signalr count-tasks` | `RunAsync(ctx => catalog, ctx => services)` over a shared lazy app: environment guard, consumer flag, credential resolver, DI invocation filter and a SignalR client hub | nothing |
+| `DotNetAgentSurface.Samples` | `run-async generate --out-dir skill` | Skill generation that never builds the app and lists the credential and consumer flags | nothing |
 | `DotNetAgentSurface.Samples` | `hangfire` | Recurring, ad-hoc and attributed Hangfire job discovery, printed as a walkthrough | nothing |
 | `DotNetAgentSurface.Samples` | `hangfire-cli Hangfire list-recurring-hangfire` | Stable recurring-job listing over in-memory storage | nothing |
 | `DotNetAgentSurface.Samples` | `hangfire-cli Hangfire trigger-recurring-hangfire --jobId nightly-cleanup` | Fail-closed confirmation: denied, exit 1 | nothing |
@@ -248,6 +250,35 @@ are marked `Safe`; the generated MCP tool annotations (`destructiveHint`,
 so `remove-task` needs `--confirm --yes`. See `AdapterPolicyEquivalenceTests` in
 `DotNetAgentSurface.Core.Tests.Unit` for how the same policy enforces identical
 confirmation/denial behavior across the CLI and MCP adapters.
+
+## Running the run-async command
+
+`run-async` is the full flow of the second `AgentSurfaceCliHost.RunAsync` overload, the one to copy when you turn an application that owns its composition root into an agent CLI. See [Adopting RunAsync without starting the application](../docs/cli-usage.md#adopting-runasync-without-starting-the-application).
+
+```powershell
+# Never starts the app: help, skill generation, and the catalog-only 'routes' command.
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async --help
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async generate --out-dir skill
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async routes
+
+# Builds the app on first use (a loopback web host with an authenticated SignalR hub) and calls the hub as a client.
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async --auto-login signalr count-tasks
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async --token dev-token signalr watch-tasks
+
+# Rejected by the hub, exit 1; refused before anything is built, exit 1; a usage error, exit 2.
+dotnet run --project samples/DotNetAgentSurface.Samples -- run-async signalr count-tasks
+DOTNET_ENVIRONMENT=Production dotnet run --project samples/DotNetAgentSurface.Samples -- run-async tasks list-tasks
+DOTNET_ENVIRONMENT=Staging dotnet run --project samples/DotNetAgentSurface.Samples -- run-async --auto-login signalr count-tasks
+```
+
+What it demonstrates, in `samples/DotNetAgentSurface.Samples/Commands/RunAsyncCommand.cs`:
+
+- **One shared lazy app.** The catalog (for the hub URL) and the services use the same `Lazy<WebApplication>`, so the app is built once, and not at all for help or `generate`.
+- **Environment guard.** `Environment` refuses `Production` unless `DAS_SAMPLE_ALLOW_PRODUCTION=true`, before anything is built; help and `generate` are not guarded.
+- **Consumer flag and credential.** `--auto-login` is a consumer flag. `Credential` reads `--token`, then `DAS_SAMPLE_TOKEN`, then a resolver that returns the sample's development token only for `--auto-login` in Development, and the resolved value reaches the SignalR hub through a `CliCredentialAccessor`.
+- **Catalog-only commands.** `routes` is a `CatalogOnlyCommands` entry and builds the app in a tooling composition that opens no listener.
+- **Filters from DI.** `ResolveFiltersFromServices` runs the application's `IOperationInvocationFilter` (here an `audit` side effect) when an operation runs.
+- **SignalR client hub.** `AddSignalRClientHub` resolves the URL when the operation runs, authenticates with the credential and exposes only the typed `Progress` event.
 
 ## Running the MCP command
 

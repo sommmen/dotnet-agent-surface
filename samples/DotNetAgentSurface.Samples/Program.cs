@@ -20,6 +20,11 @@ var commands = new Dictionary<string, Command>(StringComparer.OrdinalIgnoreCase)
         "cli-and-mcp [mcp | cli <operation> ... | version | cli skill generate|check --out-dir <dir>]",
         CliAndMcpCommand.RunAsync,
         "Without a verb it is long-running: it serves MCP over stdio. `cli ...` and `version` run once and exit."),
+    ["run-async"] = new(
+        "A CLI over an app it never starts for help: RunAsync with a shared lazy app, guard, flag, credential and a SignalR client hub.",
+        "run-async [--token <token> | --auto-login] [<operation> ... | routes | generate --out-dir <dir>]",
+        RunAsyncCommand.RunAsync,
+        "Runs one operation per process. The app (a loopback web host with an authenticated hub) is built only when an operation runs: `--help`, `generate` and `check` never build it, and `routes` builds it without opening a listener."),
     ["hangfire"] = new(
         "Walkthrough of the four Hangfire discovery satellites over in-memory storage.",
         "hangfire",
@@ -89,3 +94,5 @@ void PrintCommands(TextWriter writer)
         writer.WriteLine($"  {name,-14} {entry.Summary}");
     }
 }
+
+

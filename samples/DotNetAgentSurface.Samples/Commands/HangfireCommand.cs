@@ -268,7 +268,7 @@ internal static class HangfireCommand
         var purgeCache = attributedCatalog.Operations.Single(operation => operation.Name == "purge-cache-job");
         var purgeInputs = new Dictionary<string, JsonElement>
         {
-            ["options"] = JsonDocument.Parse("""{"olderThanDays":30}""").RootElement.Clone()
+            ["options"] = JsonSerializer.SerializeToElement(new { olderThanDays = 30 })
         };
         result = await invoker.InvokeAsync(purgeCache, purgeInputs);
         Console.WriteLine(result.Succeeded ? "  Enqueued successfully." : $"  Failed: {result.Error}");
@@ -318,7 +318,7 @@ internal static class HangfireCommand
             var continueJob = statusCatalog.Operations.Single(operation => operation.Name == "continue-hangfire-job");
             var continueInputs = new Dictionary<string, JsonElement>
             {
-                ["parentJobId"] = JsonDocument.Parse(JsonSerializer.Serialize(welcomeEmailJobId)).RootElement.Clone()
+                ["parentJobId"] = JsonSerializer.SerializeToElement(welcomeEmailJobId)
             };
             result = await invoker.InvokeAsync(continueJob, continueInputs);
             var continuationJobId = result.Succeeded ? (string?)result.Value : null;
@@ -328,7 +328,7 @@ internal static class HangfireCommand
             Console.WriteLine($"Looking up the status of job {welcomeEmailJobId}...");
             var jobStatusInputs = new Dictionary<string, JsonElement>
             {
-                ["jobId"] = JsonDocument.Parse(JsonSerializer.Serialize(welcomeEmailJobId)).RootElement.Clone()
+                ["jobId"] = JsonSerializer.SerializeToElement(welcomeEmailJobId)
             };
             result = await invoker.InvokeAsync(jobStatus, jobStatusInputs);
             if (result is { Succeeded: true, Value: HangfireJobStatus status })
@@ -345,7 +345,7 @@ internal static class HangfireCommand
         Console.WriteLine("Looking up an unknown job id (returns null instead of throwing)...");
         var unknownStatusInputs = new Dictionary<string, JsonElement>
         {
-            ["jobId"] = JsonDocument.Parse("""  "does-not-exist"  """).RootElement.Clone()
+            ["jobId"] = JsonSerializer.SerializeToElement("does-not-exist")
         };
         result = await invoker.InvokeAsync(jobStatus, unknownStatusInputs);
         Console.WriteLine(result.Succeeded ? $"  Status: {result.Value ?? "null (not found)"}." : $"  Failed: {result.Error}");
@@ -374,7 +374,7 @@ internal static class TriggerInputs
     public static IReadOnlyDictionary<string, JsonElement> JobId(string jobId) =>
         new Dictionary<string, JsonElement>
         {
-            ["jobId"] = JsonDocument.Parse(JsonSerializer.Serialize(jobId)).RootElement.Clone()
+            ["jobId"] = JsonSerializer.SerializeToElement(jobId)
         };
 }
 

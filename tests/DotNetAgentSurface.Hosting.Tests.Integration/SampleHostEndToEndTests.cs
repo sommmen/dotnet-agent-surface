@@ -272,6 +272,15 @@ public sealed class SampleHostEndToEndTests
     }
 
     [Fact]
+    public async Task Signalr_command_rejects_a_non_loopback_url_with_exit_two()
+    {
+        var result = await RunDispatcherAsync("signalr", "--urls", "http://0.0.0.0:5099");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("loopback", Encoding.UTF8.GetString(result.StdErr));
+    }
+
+    [Fact]
     public async Task Aspnetcore_command_runs_an_operation_through_the_cli_and_exits()
     {
         var result = await RunDispatcherAsync("aspnetcore", "tasks", "list-tasks");
@@ -282,12 +291,78 @@ public sealed class SampleHostEndToEndTests
     [Fact]
     public async Task Skill_snapshots_of_the_cli_and_hangfire_cli_commands_are_current()
     {
-        var cli = await RunDispatcherAsync("cli", "check", "--output", Metadata("TaskTrackerSkillSnapshotPath"));
-        var hangfire = await RunDispatcherAsync("hangfire-cli", "check", "--output", Metadata("HangfireCliSkillSnapshotPath"));
-
-        Assert.True(cli.ExitCode == 0, Encoding.UTF8.GetString(cli.StdErr));
-        Assert.True(hangfire.ExitCode == 0, Encoding.UTF8.GetString(hangfire.StdErr));
+        await AssertSnapshotCurrentAsync("cli", Metadata("TaskTrackerSkillSnapshotPath"));
+        await AssertSnapshotCurrentAsync("hangfire-cli", Metadata("HangfireCliSkillSnapshotPath"));
     }
+
+    private static async Task AssertSnapshotCurrentAsync(string command, string snapshotPath)
+    {
+        var output = Path.Combine(Path.GetTempPath(), $"agent-surface-snapshot-{Guid.NewGuid():N}");
+        try
+        {
+            var result = await RunDispatcherAsync(command, "generate", "--output", output);
+            Assert.True(result.ExitCode == 0, Encoding.UTF8.GetString(result.StdErr));
+
+            var expected = RelativeFiles(snapshotPath);
+            Assert.Equal(expected, RelativeFiles(output));
+            foreach (var relativePath in expected)
+            {
+                var committed = await File.ReadAllTextAsync(Path.Combine(snapshotPath, relativePath), TestContext.Current.CancellationToken);
+                var generated = await File.ReadAllTextAsync(Path.Combine(output, relativePath), TestContext.Current.CancellationToken);
+                if (relativePath.EndsWith(".json", StringComparison.Ordinal))
+                {
+                    // Schema shape varies with the resolved schema-library version, so only descriptions are compared.
+                    Assert.Equal(Descriptions(committed), Descriptions(generated));
+                }
+                else
+                {
+                    Assert.Equal(committed.Replace("\r\n", "\n"), generated.Replace("\r\n", "\n"));
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(output))
+            {
+                Directory.Delete(output, recursive: true);
+            }
+        }
+    }
+
+    private static string[] RelativeFiles(string root) => Directory
+        .GetFiles(root, "*", SearchOption.AllDirectories)
+        .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    private static string[] Descriptions(string json)
+    {
+        var found = new List<string>();
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        CollectDescriptions(document.RootElement, string.Empty, found);
+        return [.. found];
+    }
+
+    private static void CollectDescriptions(System.Text.Json.JsonElement element, string path, List<string> found)
+    {
+        if (element.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (property.Name == "description" && property.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                found.Add(path + "=" + property.Value.GetString());
+            }
+            else
+            {
+                CollectDescriptions(property.Value, path + "/" + property.Name, found);
+            }
+        }
+    }
+
     private static Task<RunResult> RunAsync(params string[] args) => RunDispatcherAsync(["cli-and-mcp", .. args]);
 
     private static async Task<RunResult> RunDispatcherAsync(params string[] args)

@@ -15,6 +15,11 @@ internal static class SignalRCommand
             throw new UsageException($"Unexpected options: {string.Join(' ', extra)}");
         }
 
+        if (urls is not null && !AllLoopback(urls))
+        {
+            throw new UsageException("The signalr sample auto-approves dangerous operations and has no authentication, so --urls must be loopback addresses only (localhost, 127.0.0.1 or [::1]).");
+        }
+
         var builder = WebApplication.CreateBuilder();
         WebHostOptions.Apply(builder, urls);
         builder.Services.AddSignalR();
@@ -59,6 +64,11 @@ internal static class SignalRCommand
         await app.RunAsync();
         return 0;
     }
+
+    static bool AllLoopback(string urls) => urls
+        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .All(url => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.IsLoopback || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)));
 
     static IReadOnlyDictionary<string, JsonElement>? ToInputs(JsonElement? value)
     {

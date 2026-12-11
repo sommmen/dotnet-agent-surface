@@ -31,6 +31,22 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Fixed (DotNetAgentSurface.Hangfire)
+
+- Workflow-test runs now install the console context of the Hangfire.Console assembly the job is compiled against. Before, the library always installed `Hangfire.Console`, so a job built against the `IdentityStream.Hangfire.Console` fork, with Hangfire.Console 1.4.3 also in the output, threw `InvalidCastException` on every `WriteLine` or progress call. The assembly is now chosen from the job type's and its base types' references, preferring `IdentityStream.Hangfire.Console`. `HangfireWorkflowTestRegistrationOptions.ConsoleAssemblyName` lets the host choose it explicitly. The fork 2.0.0 uses the same storage layout, so progress capture works with it too. When no compatible assembly is found, no console context is installed and the job's console calls do nothing.
+
+### Changed (DotNetAgentSurface.Hangfire)
+
+- A `MethodSelector` can now pick any public, `Task`- or `ValueTask`-returning instance method, not only `Execute`/`ExecuteAsync`. Its parameters must be a `CancellationToken` plus at most one options parameter, in either order, for example `Run(CancellationToken, TOptions?)`. This applies to the workflow-test registrations and the enqueue registrations, and both pass the arguments in the declared order. Without a selector, discovery still considers only `Execute`/`ExecuteAsync`.
+
+### Added (DotNetAgentSurface.Hangfire)
+
+- `RegisterRecurringJobRuns(services, registerRecurringJobs, configure)` runs the host's own recurring-job registration code against a recording `IRecurringJobManager`. It registers one in-process workflow-test operation per recurring job, which runs the job with its preset arguments and substitutes `PerformContext`, `IJobCancellationToken` and `CancellationToken`. Operation names are the kebab-cased recurring job ids, and the default category is `Hangfire recurring jobs`. See [docs/hangfire.md](docs/hangfire.md#running-recurring-job-registrations-in-process).
+
+### Added (AgentSurfaceCliHost)
+
+- The services factory's `AgentSurfaceCliContext` now carries the selected `Operation` and its `Category`, so a host with several service graphs can choose one per operation or category without parsing the arguments again. `OperationCommandLineOptions.OperationSelected` exposes the same hook on the adapter.
+
 ### Added (DotNetAgentSurface.Cap)
 
 - `services.ConfigureAgentSurfaceCapApplication(applicationName, defaultGroupName)` makes CAP's default consumer group follow the real application's name instead of the CLI process's entry assembly, so the groups `list-cap-consumers` and `run-cap-consumer` report and use match the real app. See [docs/cap.md](docs/cap.md#matching-the-real-applications-consumer-groups).

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Jobs compiled against the IdentityStream.Hangfire.Console fork only, like a host whose jobs use the fork while
+       Hangfire.Console 1.4.3 also lands in the output. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Runtime only for consumers, so the test project compiles against Hangfire.Console 1.4.3 without ambiguous types. -->
+    <PackageReference Include="IdentityStream.Hangfire.Console" PrivateAssets="compile" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- Lifts the fork's transitive Newtonsoft.Json 11.0.1 (GHSA-5crp-9r3c-p9vr). -->
+    <PackageReference Include="Newtonsoft.Json" />
+  </ItemGroup>
+
+</Project>

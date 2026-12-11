@@ -70,7 +70,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
             {
                 string Enqueue(TOptions options, CancellationToken cancellationToken)
                 {
-                    return client.Create(new Job(jobType, method, new object?[] { options, CancellationToken.None }), new EnqueuedState());
+                    return client.Create(new Job(jobType, method, HangfireAttributeJobDiscovery.BuildArguments(method, options, CancellationToken.None)), new EnqueuedState());
                 }
 
                 return (Func<TOptions, CancellationToken, string>)Enqueue;
@@ -335,7 +335,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
     {
         string Enqueue(TOptions options, CancellationToken cancellationToken)
         {
-            return client.Create(new Job(jobType, method, new object?[] { options, CancellationToken.None }), new EnqueuedState());
+            return client.Create(new Job(jobType, method, HangfireAttributeJobDiscovery.BuildArguments(method, options, CancellationToken.None)), new EnqueuedState());
         }
 
         return Enqueue;
@@ -463,7 +463,7 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
                 return selected;
             }
 
-            Report(options, jobType, "The selected execution method must be a public instance Execute or ExecuteAsync method with the expected parameters.", HangfireJobDiscoveryDisposition.Skipped, failInStrictMode: true);
+            Report(options, jobType, "The selected execution method must be a public instance method whose parameters are a CancellationToken and the options, in either order.", HangfireJobDiscoveryDisposition.Skipped, failInStrictMode: true);
             return null;
         }
 
@@ -499,7 +499,9 @@ public static class HangfireJobRegistrationCatalogBuilderExtensions
         if (optionsBase is not null)
         {
             var optionType = optionsBase.GetGenericArguments()[0];
-            return parameters.Length == 2 && parameters[0].ParameterType == optionType && parameters[1].ParameterType == typeof(CancellationToken);
+            return parameters.Length == 2
+                && ((parameters[0].ParameterType == optionType && parameters[1].ParameterType == typeof(CancellationToken))
+                    || (parameters[0].ParameterType == typeof(CancellationToken) && parameters[1].ParameterType == optionType));
         }
 
         return parameters.Length == 1 && parameters[0].ParameterType == typeof(CancellationToken);

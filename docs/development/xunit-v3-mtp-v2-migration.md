@@ -15,7 +15,7 @@ Six test projects under `tests/`:
 | Project | Target frameworks | Extra packages |
 |---|---|---|
 | `DotNetAgentSurface.Core.Tests.Unit` | `net10.0` | `coverlet.collector` |
-| `DotNetAgentSurface.CommandLine.Tests.Unit` | **`net10.0;net8.0`** | `coverlet.collector` |
+| `DotNetAgentSurface.CommandLine.Tests.Unit` | **`net10.0;netstandard-on-net10`** | `coverlet.collector` |
 | `DotNetAgentSurface.AspNetCore.Tests.Unit` | `net10.0` | `FrameworkReference Microsoft.AspNetCore.App` |
 | `DotNetAgentSurface.SignalR.Tests.Unit` | `net10.0` | — |
 | `DotNetAgentSurface.Hangfire.Tests.Unit` | `net10.0` | — |
@@ -108,12 +108,11 @@ five container tests into vacuous passes.
 
 ## 4. The multi-targeted test project
 
-`DotNetAgentSurface.CommandLine.Tests.Unit` targets `net10.0;net8.0` deliberately: `net8.0`
-resolves `DotNetAgentSurface.CommandLine` to its `netstandard2.0` asset, exercising that
-compatibility path at test time.
-
-`xunit.v3.mtp-v2` 4.0.1 supports `net8.0` (and `net472`), so this multi-targeting
-survives the migration. Two things to confirm:
+`DotNetAgentSurface.CommandLine.Tests.Unit` targets `net10.0;netstandard-on-net10` deliberately.
+`netstandard-on-net10` is a target framework alias that builds and runs on .NET 10 but references
+the `netstandard2.0` builds of `DotNetAgentSurface.Core` and `DotNetAgentSurface.CommandLine`
+(`SetTargetFramework`), exercising that compatibility path at test time without an older runtime
+installed. It previously used `net8.0`, which needed the out-of-support .NET 8 runtime. Two things to confirm:
 
 1. Both target frameworks still build and run — MTP produces one executable per target
    framework, so expect two test runs from this project, not one.

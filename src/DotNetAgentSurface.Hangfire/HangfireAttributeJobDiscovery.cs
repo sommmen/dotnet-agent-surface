@@ -36,8 +36,8 @@ internal static class HangfireAttributeJobDiscovery
     /// Selects the execution method for an attribute-marked job type, honoring an explicit
     /// <paramref name="methodSelector"/> callback first (mirroring the <c>MethodSelector</c> option already
     /// present on both registration options types), then falling back to structural discovery of every public
-    /// <c>Execute</c>/<c>ExecuteAsync</c> method matching the parameterless or <c>(TOptions, CancellationToken)</c>
-    /// shape. A type exposing more than one differently-shaped candidate is reported as ambiguous, since a single
+    /// <c>Execute</c>/<c>ExecuteAsync</c> method matching the parameterless or options shape, with the
+    /// <c>CancellationToken</c> and options parameters in either order. A type exposing more than one differently-shaped candidate is reported as ambiguous, since a single
     /// registered operation cannot represent both a parameterless and an options-based execution.
     /// </summary>
     public static ExecutionMethodSelection SelectExecutionMethod(Type jobType, Type? explicitOptionsType, Func<Type, MethodInfo?>? methodSelector)
@@ -181,17 +181,7 @@ internal static class HangfireAttributeJobDiscovery
                 continue;
             }
 
-            var parameters = method.GetParameters();
-            Type? optionsType;
-            if (parameters.Length == 1 && parameters[0].ParameterType == typeof(CancellationToken))
-            {
-                optionsType = null;
-            }
-            else if (parameters.Length == 2 && parameters[1].ParameterType == typeof(CancellationToken))
-            {
-                optionsType = parameters[0].ParameterType;
-            }
-            else
+            if (!TryInferOptionsType(method, out var optionsType))
             {
                 continue;
             }

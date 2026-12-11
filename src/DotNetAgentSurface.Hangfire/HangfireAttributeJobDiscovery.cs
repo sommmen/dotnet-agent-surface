@@ -95,7 +95,7 @@ internal static class HangfireAttributeJobDiscovery
     /// </summary>
     public static object?[] BuildArguments(MethodInfo method, object? options, CancellationToken cancellationToken) =>
         method.GetParameters()
-            .Select(parameter => parameter.ParameterType == typeof(CancellationToken) ? (object?)cancellationToken : options)
+            .Select(parameter => parameter.ParameterType == typeof(CancellationToken) ? cancellationToken : options)
             .ToArray();
 
     private static bool TryInferOptionsType(MethodInfo method, out Type? optionsType)

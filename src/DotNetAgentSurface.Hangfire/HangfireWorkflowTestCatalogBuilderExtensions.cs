@@ -399,8 +399,8 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             }
 
             var name = options.NameFactory?.Invoke(job.Type) ?? ToOperationName(id);
-            var arguments = job.Args.ToArray();
-            var runner = new WorkflowTestRunner(provider, job.Type, job.Method, options, (context, token) => SubstituteArguments(job.Method, arguments, context, token));
+            var snapshot = global::Hangfire.Storage.InvocationData.SerializeJob(job);
+            var runner = new WorkflowTestRunner(provider, job.Type, job.Method, options, (context, token) => SubstituteArguments(job.Method, snapshot.DeserializeJob().Args.ToArray(), context, token));
             var description = options.DescriptionFactory?.Invoke(job.Type) is { } custom && !string.IsNullOrWhiteSpace(custom)
                 ? custom
                 : $"Runs recurring job '{id}' ({job.Type.Name}.{job.Method.Name}) directly with its registered arguments and captures its log transcript.";

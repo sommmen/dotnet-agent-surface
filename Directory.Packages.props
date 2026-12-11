@@ -56,7 +56,7 @@
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageVersion Include="Toon.DotNet" Version="4.1.1" />
-    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>
   <!-- Microsoft.Data.SqlClient selects Microsoft.Bcl.Cryptography 10.0.15 transitively, which is vulnerable
        (GHSA-jhxf-6qff-p2jg; fixed in 10.0.16). The test project is not packable, so a direct reference is the narrowest fix. -->

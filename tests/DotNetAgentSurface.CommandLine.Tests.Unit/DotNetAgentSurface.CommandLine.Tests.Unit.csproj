@@ -1,18 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!--
-      net8.0 is included alongside net10.0 so this suite also executes against the netstandard2.0 build of
-      DotNetAgentSurface.CommandLine: net8.0 isn't in that project's TargetFrameworks list, so NuGet/MSBuild
-      resolves the reference to its nearest compatible asset, netstandard2.0, exercising that compatibility
-      path (e.g. the ToonAgentOutputRenderer implementation) at test time instead of only at compile time.
-    -->
-    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <!-- The netstandard alias runs this suite on .NET 10 against the libraries' netstandard2.0 builds. -->
+    <TargetFrameworks>net10.0;netstandard-on-net10</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Restore checks pruning for the whole project; under the lowest-dependency floors the netstandard alias's System.Text.Json matches the framework. -->
+    <NoWarn>$(NoWarn);NU1510</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,9 +21,24 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(TargetFramework)' == 'netstandard-on-net10'">
+    <TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>
+    <TargetFrameworkVersion>v10.0</TargetFrameworkVersion>
+    <TargetFrameworkMoniker>.NETCoreApp,Version=v10.0</TargetFrameworkMoniker>
+
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Core\DotNetAgentSurface.Core.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.CommandLine\DotNetAgentSurface.CommandLine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard-on-net10'">
+    <ProjectReference Update="..\..\src\DotNetAgentSurface.Core\DotNetAgentSurface.Core.csproj;..\..\src\DotNetAgentSurface.CommandLine\DotNetAgentSurface.CommandLine.csproj"
+                      SetTargetFramework="TargetFramework=netstandard2.0" />
+    <!-- NuGet resolves the references above as net10.0, so the netstandard2.0-only dependencies are not restored transitively. -->
+    <PackageReference Include="System.Text.Json" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
   </ItemGroup>
 
 </Project>

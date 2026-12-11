@@ -372,6 +372,7 @@ public sealed class OperationCommandLineAdapter
         OperationInvocationContext? invocationContext)
     {
         var remaining = args.Skip(startIndex).ToArray();
+        _options.OperationSelected?.Invoke(operation);
 
         if (remaining.TakeWhile(static arg => arg != "--").Any(static arg => arg is "--help" or "-h"))
         {

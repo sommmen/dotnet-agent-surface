@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hangfire\DotNetAgentSurface.Hangfire.csproj" />
     <ProjectReference Include="..\..\src\DotNetAgentSurface.CommandLine\DotNetAgentSurface.CommandLine.csproj" />
+    <ProjectReference Include="..\DotNetAgentSurface.Hangfire.Tests.ForkJobs\DotNetAgentSurface.Hangfire.Tests.ForkJobs.csproj" />
   </ItemGroup>
 
 </Project>

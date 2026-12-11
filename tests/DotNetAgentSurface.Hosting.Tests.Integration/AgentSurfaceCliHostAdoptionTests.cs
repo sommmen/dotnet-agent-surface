@@ -287,6 +287,38 @@ public sealed class AgentSurfaceCliHostAdoptionTests : IDisposable
         Assert.Equal(1, resolverCalls);
     }
 
+[Fact]
+    public async Task The_services_factory_sees_the_selected_operation_and_its_category_so_it_can_pick_a_graph()
+    {
+        var catalog = new OperationCatalogBuilder()
+            .Add("job", "Runs a job", (Func<string>)(() => "job"), operation => operation.Category = "jobs")
+            .Add("endpoint", "Calls an endpoint", (Func<string>)(() => "endpoint"), operation => operation.Category = "http")
+            .Build();
+        var seen = new List<(string? Operation, string? Category)>();
+
+        async Task<int> Run(params string[] args) => await AgentSurfaceCliHost.RunAsync(
+            args,
+            context =>
+            {
+                Assert.Null(context.Operation);
+                return catalog;
+            },
+            context =>
+            {
+                seen.Add((context.Operation?.Name, context.Category));
+                return new ServiceCollection().BuildServiceProvider();
+            },
+            options => { options.Output = new StringWriter(); options.Error = new StringWriter(); options.HandleCancelKeyPress = false; options.ResolveFiltersFromServices = true; },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, await Run("jobs", "job"));
+        Assert.Equal(0, await Run("--output", "json", "http", "endpoint"));
+        Assert.Equal(0, await Run("http", "--help"));
+        Assert.Equal(2, await Run("http", "unknown"));
+
+        Assert.Equal([("job", "jobs"), ("endpoint", "http")], seen);
+    }
+
     [Fact]
     public async Task Skill_global_options_reach_generate_without_a_skill_name_or_description()
     {

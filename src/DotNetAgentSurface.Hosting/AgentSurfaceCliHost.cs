@@ -104,7 +104,8 @@ public static class AgentSurfaceCliHost
     /// Runs one command line like the overload that takes a catalog, but builds the catalog and the services from the run's
     /// <see cref="AgentSurfaceCliContext"/> after the environment guard and the consumer flags have been handled. The
     /// catalog factory can use <see cref="AgentSurfaceCliContext.IsCatalogOnly"/> to build a cheap graph for commands that
-    /// never invoke an operation, and the services factory runs at most once and only when an operation runs. An
+    /// never invoke an operation, and the services factory runs at most once and only when an operation runs; its context carries
+    /// the selected <see cref="AgentSurfaceCliContext.Operation"/>, so a host can route each operation or category to its own graph. An
     /// <see cref="AgentSurfaceConfigurationException"/> from either factory, <see cref="AgentSurfaceCliHostOptions.OnFlagsParsed"/>,
     /// the credential resolver or an operation exits with code 2 and its message on one line.
     /// </summary>
@@ -154,8 +155,9 @@ public static class AgentSurfaceCliHost
                 var context = prepared.Context!;
                 options.OnFlagsParsed?.Invoke(context);
                 var builtCatalog = catalog(context) ?? throw new InvalidOperationException("The catalog factory returned null.");
-                lazy = new LazyServiceProvider(() => services(context));
-                var result = await ExecuteAsync(context, builtCatalog, lazy, options, cancellation.Token).ConfigureAwait(false);
+                OperationDescriptor? selected = null;
+                lazy = new LazyServiceProvider(() => services(context with { Operation = selected }));
+                var result = await ExecuteAsync(context, builtCatalog, lazy, options, operation => selected = operation, cancellation.Token).ConfigureAwait(false);
                 var interactive = options.Output is null && !Console.IsOutputRedirected;
                 Write(output, result.Output, result.IsVerbatimOutput ? interactive : true);
                 Write(error, result.Error);
@@ -349,6 +351,7 @@ public static class AgentSurfaceCliHost
         OperationCatalog catalog,
         LazyServiceProvider services,
         AgentSurfaceCliHostOptions options,
+        Action<OperationDescriptor> operationSelected,
         CancellationToken cancellationToken)
     {
         var args = context.Args;
@@ -400,6 +403,7 @@ public static class AgentSurfaceCliHost
             new OperationCommandLineOptions
             {
                 GlobalOptions = globalOptions,
+                OperationSelected = operationSelected,
                 InvocationContextResolver = options.Credential is null
                     ? null
                     : async (invocation, token) =>

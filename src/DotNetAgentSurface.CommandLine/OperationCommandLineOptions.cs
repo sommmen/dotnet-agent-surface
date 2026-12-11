@@ -51,6 +51,13 @@ public sealed class OperationCommandLineOptions
     /// </summary>
     public Func<OperationInvocationContext?, CancellationToken, ValueTask<OperationInvocationContext?>>? InvocationContextResolver { get; set; }
 
+    /// <summary>
+    /// Gets or sets a callback that receives the operation the command line selected, before its inputs are parsed and before
+    /// <see cref="InvocationContextResolver"/> or the invoker resolve any service. It is not called for help on a category
+    /// or the root, or for an unknown command.
+    /// </summary>
+    public Action<OperationDescriptor>? OperationSelected { get; set; }
+
     /// <summary>Gets or sets the reader used for <c>-</c> (standard input) values. Defaults to <see cref="Console.In"/>.</summary>
     public TextReader? Input { get; set; }
 }

@@ -13,6 +13,7 @@
       "tests\\DotNetAgentSurface.Cap.Tests.Unit\\DotNetAgentSurface.Cap.Tests.Unit.csproj",
       "tests\\DotNetAgentSurface.CommandLine.Tests.Unit\\DotNetAgentSurface.CommandLine.Tests.Unit.csproj",
       "tests\\DotNetAgentSurface.Core.Tests.Unit\\DotNetAgentSurface.Core.Tests.Unit.csproj",
+      "tests\\DotNetAgentSurface.Hangfire.Tests.ForkJobs\\DotNetAgentSurface.Hangfire.Tests.ForkJobs.csproj",
       "tests\\DotNetAgentSurface.Hangfire.Tests.Unit\\DotNetAgentSurface.Hangfire.Tests.Unit.csproj",
       "tests\\DotNetAgentSurface.SignalR.Tests.Unit\\DotNetAgentSurface.SignalR.Tests.Unit.csproj"
     ]

@@ -356,6 +356,103 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         return builder;
     }
 
+    /// <summary>
+    /// Registers a direct workflow-test operation for every recurring job that <paramref name="registerRecurringJobs"/> adds,
+    /// which runs the job in-process with the arguments the registration supplied, the way the recurring trigger would. Pass the
+    /// host's own registration code, for example <c>manager =&gt; RecurringJobs.Register(manager)</c>: it runs against a recording
+    /// <see cref="IRecurringJobManager"/>, so nothing is written to Hangfire storage. Registrations made through the static
+    /// <see cref="RecurringJob"/> class are not seen.
+    /// </summary>
+    /// <remarks>
+    /// Operation names are the kebab-cased recurring job ids and the operations take no inputs. A <see cref="PerformContext"/>,
+    /// <see cref="IJobCancellationToken"/> or <see cref="CancellationToken"/> argument is substituted at run time, as Hangfire does.
+    /// Service resolution, the transcript, progress capture and the defaults of <see cref="HangfireWorkflowTestRegistrationOptions.FailOnUnsuccessful"/>
+    /// (<see langword="true"/>) and <see cref="HangfireWorkflowTestRegistrationOptions.Category"/> (<c>Hangfire recurring jobs</c>) follow
+    /// <see cref="RegisterDerivedWorkflowTests"/>; <see cref="HangfireWorkflowTestRegistrationOptions.Exclude"/> and
+    /// <see cref="HangfireWorkflowTestRegistrationOptions.NameFactory"/> receive the job's type.
+    /// </remarks>
+    public static OperationCatalogBuilder RegisterRecurringJobRuns(
+        this OperationCatalogBuilder builder,
+        Func<IServiceProvider> services,
+        Action<IRecurringJobManager> registerRecurringJobs,
+        Action<HangfireWorkflowTestRegistrationOptions>? configure = null)
+    {
+        ThrowIfNull(builder);
+        ThrowIfNull(services);
+        ThrowIfNull(registerRecurringJobs);
+
+        var options = new HangfireWorkflowTestRegistrationOptions { Category = "Hangfire recurring jobs", FailOnUnsuccessful = true };
+        configure?.Invoke(options);
+        Validate(options);
+
+        var recorder = new RecordingRecurringJobManager();
+        registerRecurringJobs(recorder);
+
+        var provider = new Lazy<IServiceProvider>(() => services() ?? throw new InvalidOperationException("The service provider factory returned null."));
+        foreach (var entry in recorder.Jobs.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
+        {
+            var id = entry.Key;
+            var job = entry.Value;
+            if (options.Exclude?.Invoke(job.Type) == true)
+            {
+                continue;
+            }
+
+            var name = options.NameFactory?.Invoke(job.Type) ?? ToOperationName(id);
+            var snapshot = global::Hangfire.Storage.InvocationData.SerializeJob(job);
+            var runner = new WorkflowTestRunner(provider, job.Type, job.Method, options, (context, token) => SubstituteArguments(job.Method, snapshot.DeserializeJob().Args.ToArray(), context, token));
+            var description = options.DescriptionFactory?.Invoke(job.Type) is { } custom && !string.IsNullOrWhiteSpace(custom)
+                ? custom
+                : $"Runs recurring job '{id}' ({job.Type.Name}.{job.Method.Name}) directly with its registered arguments and captures its log transcript.";
+            builder.Add(name, description, (Func<CancellationToken, Task<HangfireWorkflowTestResult>>)runner.RunAsync, registration => ConfigureRegistration(registration, options, optionsType: null));
+        }
+
+        return builder;
+    }
+
+    private static object?[] SubstituteArguments(MethodInfo method, object?[] arguments, SyntheticPerformContext context, CancellationToken cancellationToken)
+    {
+        var parameters = method.GetParameters();
+        var result = new object?[parameters.Length];
+        for (var index = 0; index < parameters.Length; index++)
+        {
+            var type = parameters[index].ParameterType;
+            result[index] = type == typeof(PerformContext) ? context.Context
+                : type == typeof(IJobCancellationToken) ? context.JobCancellationToken
+                : type == typeof(CancellationToken) ? cancellationToken
+                : index < arguments.Length ? arguments[index] : null;
+        }
+
+        return result;
+    }
+
+    private static string ToOperationName(string recurringJobId)
+    {
+        var kebab = ToKebabCase(recurringJobId);
+        var sanitized = new StringBuilder(kebab.Length);
+        foreach (var character in kebab)
+        {
+            sanitized.Append(char.IsLetterOrDigit(character) ? character : '-');
+        }
+
+        var name = System.Text.RegularExpressions.Regex.Replace(sanitized.ToString(), "-{2,}", "-").Trim('-');
+        return name.Length == 0 ? "recurring-job" : name;
+    }
+
+    private sealed class RecordingRecurringJobManager : IRecurringJobManager
+    {
+        public Dictionary<string, global::Hangfire.Common.Job> Jobs { get; } = new(StringComparer.Ordinal);
+
+        public void AddOrUpdate(string recurringJobId, global::Hangfire.Common.Job job, string cronExpression, RecurringJobOptions options) =>
+            Jobs[recurringJobId] = job;
+
+        public void Trigger(string recurringJobId)
+        {
+        }
+
+        public void RemoveIfExists(string recurringJobId) => Jobs.Remove(recurringJobId);
+    }
+
     private static void ConfigureRegistration(OperationRegistrationOptions registration, HangfireWorkflowTestRegistrationOptions options, Type? optionsType)
     {
         registration.Category = options.Category;
@@ -478,7 +575,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 return selected;
             }
 
-            Report(options, jobType, "The selected execution method must be a public instance Execute or ExecuteAsync method with the expected parameters.", HangfireJobDiscoveryDisposition.Skipped, failInStrictMode: true);
+            Report(options, jobType, "The selected execution method must be a public instance method returning Task or ValueTask whose parameters are a CancellationToken and the options, in either order.", HangfireJobDiscoveryDisposition.Skipped, failInStrictMode: true);
             return null;
         }
 
@@ -515,7 +612,9 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         var optionsType = FindOptionsType(jobBaseType);
         return optionsType is null
             ? parameters.Length == 1 && parameters[0].ParameterType == typeof(CancellationToken)
-            : parameters.Length == 2 && parameters[0].ParameterType == optionsType && parameters[1].ParameterType == typeof(CancellationToken);
+            : parameters.Length == 2
+                && ((parameters[0].ParameterType == optionsType && parameters[1].ParameterType == typeof(CancellationToken))
+                    || (parameters[0].ParameterType == typeof(CancellationToken) && parameters[1].ParameterType == optionsType));
     }
 
     private static Type? FindOptionsType(Type jobBaseType)
@@ -624,18 +723,25 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
         private readonly Type _jobType;
         private readonly MethodInfo _method;
         private readonly HangfireWorkflowTestRegistrationOptions _options;
+        private readonly Func<SyntheticPerformContext, CancellationToken, object?[]>? _presetArguments;
 
         public WorkflowTestRunner(IServiceProvider services, Type jobType, MethodInfo method, HangfireWorkflowTestRegistrationOptions options)
             : this(new Lazy<IServiceProvider>(() => services), jobType, method, options)
         {
         }
 
-        public WorkflowTestRunner(Lazy<IServiceProvider> services, Type jobType, MethodInfo method, HangfireWorkflowTestRegistrationOptions options)
+        public WorkflowTestRunner(
+            Lazy<IServiceProvider> services,
+            Type jobType,
+            MethodInfo method,
+            HangfireWorkflowTestRegistrationOptions options,
+            Func<SyntheticPerformContext, CancellationToken, object?[]>? presetArguments = null)
         {
             _services = services;
             _jobType = jobType;
             _method = method;
             _options = options;
+            _presetArguments = presetArguments;
         }
 
         public Task<HangfireWorkflowTestResult> RunAsync(CancellationToken cancellationToken) => RunAsync<object?>(null, cancellationToken);
@@ -669,7 +775,7 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
             HangfireWorkflowTestStatus status;
             string? error = null;
             AsyncServiceScope? serviceScope = null;
-            var consoleProgress = HangfireConsoleProgress.TryStart(performContext.Context);
+            var consoleProgress = HangfireConsoleProgress.TryStart(performContext.Context, jobType, options.ConsoleAssemblyName);
             IReadOnlyList<HangfireWorkflowProgressEntry> progress = [];
 
             try
@@ -677,11 +783,11 @@ public static class HangfireWorkflowTestCatalogBuilderExtensions
                 var root = _services.Value;
                 serviceScope = root.GetService<IServiceScopeFactory>()?.CreateAsyncScope();
                 var scope = new WorkflowTestServiceProvider(serviceScope?.ServiceProvider ?? root, loggerFactory, performContext);
-                var job = scope.GetService(jobType) ?? ActivatorUtilities.CreateInstance(scope, jobType);
                 var method = _method;
-                var arguments = method.GetParameters().Length == 1
-                    ? [linkedCancellation.Token]
-                    : new object?[] { workflowOptions, linkedCancellation.Token };
+                var job = method.IsStatic ? null : scope.GetService(jobType) ?? ActivatorUtilities.CreateInstance(scope, jobType);
+                var arguments = _presetArguments is { } preset
+                    ? preset(performContext, linkedCancellation.Token)
+                    : HangfireAttributeJobDiscovery.BuildArguments(method, workflowOptions, linkedCancellation.Token);
                 var invocation = method.Invoke(job, arguments);
                 if (invocation is Task task)
                 {

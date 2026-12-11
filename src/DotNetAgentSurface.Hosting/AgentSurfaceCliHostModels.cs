@@ -33,7 +33,18 @@ public sealed class AgentSurfaceCliFlags
 /// <param name="IsCatalogOnly">Whether the command only needs the catalog (help, <c>generate</c>, <c>check</c>, <c>skill</c> or a declared extra command), so a cheap tooling graph is enough.</param>
 /// <param name="Environment">The environment name, read from <c>DOTNET_ENVIRONMENT</c> then <c>ASPNETCORE_ENVIRONMENT</c>.</param>
 /// <param name="Flags">The consumer flags.</param>
-public sealed record AgentSurfaceCliContext(string[] Args, bool IsCatalogOnly, string Environment, AgentSurfaceCliFlags Flags);
+public sealed record AgentSurfaceCliContext(string[] Args, bool IsCatalogOnly, string Environment, AgentSurfaceCliFlags Flags)
+{
+    /// <summary>
+    /// Gets the operation the command line selected. It is set on the context passed to the services factory, which runs only
+    /// once an operation has been selected, so a host with several service graphs can pick one per operation or category.
+    /// It is <see langword="null"/> on the context passed to the catalog factory and <see cref="AgentSurfaceCliHostOptions.OnFlagsParsed"/>.
+    /// </summary>
+    public OperationDescriptor? Operation { get; init; }
+
+    /// <summary>Gets the selected operation's category, or <see langword="null"/> when no operation is selected or it has none.</summary>
+    public string? Category => Operation?.Category;
+}
 
 /// <summary>What a credential resolver can use when an operation is about to run.</summary>
 /// <param name="Services">The lazy service provider; using it builds the application graph.</param>

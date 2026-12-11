@@ -36,23 +36,24 @@ internal static class HangfireAttributeJobDiscovery
     /// Selects the execution method for an attribute-marked job type, honoring an explicit
     /// <paramref name="methodSelector"/> callback first (mirroring the <c>MethodSelector</c> option already
     /// present on both registration options types), then falling back to structural discovery of every public
-    /// <c>Execute</c>/<c>ExecuteAsync</c> method matching the parameterless or <c>(TOptions, CancellationToken)</c>
-    /// shape. A type exposing more than one differently-shaped candidate is reported as ambiguous, since a single
+    /// <c>Execute</c>/<c>ExecuteAsync</c> method matching the parameterless or options shape, with the
+    /// <c>CancellationToken</c> and options parameters in either order. A type exposing more than one differently-shaped candidate is reported as ambiguous, since a single
     /// registered operation cannot represent both a parameterless and an options-based execution.
     /// </summary>
     public static ExecutionMethodSelection SelectExecutionMethod(Type jobType, Type? explicitOptionsType, Func<Type, MethodInfo?>? methodSelector)
     {
         if (methodSelector?.Invoke(jobType) is { } selected)
         {
-            var selectedOptionsType = InferOptionsType(selected);
-            if (IsValidExecutionMethod(selected, jobType, selectedOptionsType) && (explicitOptionsType is null || explicitOptionsType == selectedOptionsType))
+            if (TryInferOptionsType(selected, out var selectedOptionsType)
+                && IsValidExecutionMethod(selected, jobType, selectedOptionsType, requireConventionalName: false)
+                && (explicitOptionsType is null || explicitOptionsType == selectedOptionsType))
             {
                 return new ExecutionMethodSelection { Method = selected, OptionsType = selectedOptionsType };
             }
 
             return new ExecutionMethodSelection
             {
-                Reason = "The selected execution method must be a public instance Execute or ExecuteAsync method with the expected parameters.",
+                Reason = "The selected execution method must be a public instance method returning Task or ValueTask whose parameters are a CancellationToken and at most one options parameter, in either order.",
             };
         }
 
@@ -88,20 +89,37 @@ internal static class HangfireAttributeJobDiscovery
         };
     }
 
-    private static Type? InferOptionsType(MethodInfo method)
+    /// <summary>
+    /// Builds the invocation arguments for an execution method, placing the token and the options where the method declares
+    /// them, so both <c>(TOptions, CancellationToken)</c> and <c>(CancellationToken, TOptions)</c> work.
+    /// </summary>
+    public static object?[] BuildArguments(MethodInfo method, object? options, CancellationToken cancellationToken) =>
+        method.GetParameters()
+            .Select(parameter => parameter.ParameterType == typeof(CancellationToken) ? cancellationToken : options)
+            .ToArray();
+
+    private static bool TryInferOptionsType(MethodInfo method, out Type? optionsType)
     {
+        optionsType = null;
         var parameters = method.GetParameters();
-        return parameters switch
+        switch (parameters.Length)
         {
-            { Length: 1 } single when single[0].ParameterType == typeof(CancellationToken) => null,
-            { Length: 2 } pair when pair[1].ParameterType == typeof(CancellationToken) => pair[0].ParameterType,
-            _ => null,
-        };
+            case 1 when parameters[0].ParameterType == typeof(CancellationToken):
+                return true;
+            case 2 when parameters[1].ParameterType == typeof(CancellationToken) && parameters[0].ParameterType != typeof(CancellationToken):
+                optionsType = parameters[0].ParameterType;
+                return true;
+            case 2 when parameters[0].ParameterType == typeof(CancellationToken) && parameters[1].ParameterType != typeof(CancellationToken):
+                optionsType = parameters[1].ParameterType;
+                return true;
+            default:
+                return false;
+        }
     }
 
-    private static bool IsValidExecutionMethod(MethodInfo method, Type jobType, Type? optionsType)
+    private static bool IsValidExecutionMethod(MethodInfo method, Type jobType, Type? optionsType, bool requireConventionalName = true)
     {
-        if (method.Name is not ("Execute" or "ExecuteAsync"))
+        if (requireConventionalName && method.Name is not ("Execute" or "ExecuteAsync"))
         {
             return false;
         }
@@ -128,7 +146,8 @@ internal static class HangfireAttributeJobDiscovery
         var parameters = method.GetParameters();
         return optionsType is null
             ? parameters.Length == 1 && parameters[0].ParameterType == typeof(CancellationToken)
-            : parameters.Length == 2 && parameters[0].ParameterType == optionsType && parameters[1].ParameterType == typeof(CancellationToken);
+            : parameters.Length == 2 && parameters.Count(static parameter => parameter.ParameterType == typeof(CancellationToken)) == 1
+                && parameters.Any(parameter => parameter.ParameterType == optionsType);
     }
 
     /// <summary>Gets whether <paramref name="type"/> can be used as a generic type argument (for example, when constructing a strongly-typed invocation delegate).</summary>
@@ -162,17 +181,7 @@ internal static class HangfireAttributeJobDiscovery
                 continue;
             }
 
-            var parameters = method.GetParameters();
-            Type? optionsType;
-            if (parameters.Length == 1 && parameters[0].ParameterType == typeof(CancellationToken))
-            {
-                optionsType = null;
-            }
-            else if (parameters.Length == 2 && parameters[1].ParameterType == typeof(CancellationToken))
-            {
-                optionsType = parameters[0].ParameterType;
-            }
-            else
+            if (!TryInferOptionsType(method, out var optionsType))
             {
                 continue;
             }

@@ -41,9 +41,21 @@ public sealed class HangfireWorkflowTestRegistrationOptions
     public Func<Type, string?>? DescriptionFactory { get; set; }
 
     /// <summary>
-    /// Gets or sets a function that selects a job execution method.
+    /// Gets or sets a function that selects a job execution method. The selected method may have any name; it must be a
+    /// public instance method returning <see cref="Task"/> or <see cref="ValueTask"/> whose parameters are a
+    /// <see cref="CancellationToken"/> and at most one options parameter, in either order, for example
+    /// <c>Run(CancellationToken, TOptions?)</c>. Without a selector, only <c>Execute</c>/<c>ExecuteAsync</c> methods are considered.
     /// </summary>
     public Func<Type, MethodInfo?>? MethodSelector { get; set; }
+
+    /// <summary>
+    /// Gets or sets the name of the Hangfire.Console assembly whose console context is installed on the synthesized
+    /// <c>PerformContext</c>, for example <c>IdentityStream.Hangfire.Console</c>. When <see langword="null"/>, the console
+    /// assembly referenced by the job type or one of its base types' assemblies is used, preferring
+    /// <c>IdentityStream.Hangfire.Console</c> over <c>Hangfire.Console</c>, and otherwise the first of those two that can be loaded.
+    /// The context must come from the assembly the job is compiled against, or every console call from the job throws.
+    /// </summary>
+    public string? ConsoleAssemblyName { get; set; }
 
     /// <summary>
     /// Gets or sets a predicate that excludes a discovered job type.

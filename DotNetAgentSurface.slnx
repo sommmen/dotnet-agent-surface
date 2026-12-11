@@ -20,6 +20,7 @@
     <Project Path="tests/DotNetAgentSurface.Core.Tests.Unit/DotNetAgentSurface.Core.Tests.Unit.csproj" />
     <Project Path="tests/DotNetAgentSurface.Hosting.Tests.Integration/DotNetAgentSurface.Hosting.Tests.Integration.csproj" />
     <Project Path="tests/DotNetAgentSurface.AspNetCore.Tests.Unit/DotNetAgentSurface.AspNetCore.Tests.Unit.csproj" />
+    <Project Path="tests/DotNetAgentSurface.Hangfire.Tests.ForkJobs/DotNetAgentSurface.Hangfire.Tests.ForkJobs.csproj" />
     <Project Path="tests/DotNetAgentSurface.Hangfire.Tests.Unit/DotNetAgentSurface.Hangfire.Tests.Unit.csproj" />
     <Project Path="tests/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration/DotNetAgentSurface.Hangfire.SqlServer.Tests.Integration.csproj" />
     <Project Path="tests/DotNetAgentSurface.SignalR.Tests.Unit/DotNetAgentSurface.SignalR.Tests.Unit.csproj" />

@@ -12,13 +12,20 @@ namespace DotNetAgentSurface.Hangfire;
 /// Sets up Hangfire.Console's console context on a synthesized <see cref="PerformContext"/> and reads the progress bars back.
 /// </summary>
 /// <remarks>
-/// Hangfire.Console is detected by assembly name at run time, so this library takes no package reference to it. Its console
-/// context is installed by an internal server filter, and the lines it writes live in an internal storage layout, so this is
-/// pinned by reflection to the 1.4.3 layout; when the assembly is absent or a member does not match, nothing is captured.
+/// Hangfire.Console and its <c>IdentityStream.Hangfire.Console</c> fork are detected by assembly name at run time, so this
+/// library takes no package reference to either. Both ship the same internal types in the same namespaces, so the console
+/// context must come from the assembly the job was compiled against: a context from the other one makes every
+/// <c>WriteLine</c> throw <see cref="InvalidCastException"/>. The context is installed by an internal server filter and the
+/// lines live in an internal storage layout, pinned by reflection to the Hangfire.Console 1.4.3 / fork 2.0.0 layout; when no
+/// assembly is found or a member does not match, no context is installed, the job's console calls are no-ops and nothing is captured.
 /// </remarks>
 internal sealed class HangfireConsoleProgress
 {
-    private const string AssemblyName = "Hangfire.Console";
+    internal const string OriginalAssemblyName = "Hangfire.Console";
+    internal const string ForkAssemblyName = "IdentityStream.Hangfire.Console";
+
+    // Preference order when the job's own references do not decide it.
+    private static readonly string[] KnownAssemblyNames = [ForkAssemblyName, OriginalAssemblyName];
 
     private readonly IStorageConnection _connection;
     private readonly string _setKey;
@@ -31,11 +38,11 @@ internal sealed class HangfireConsoleProgress
 
     public static bool IsCompatible(Assembly? assembly) => Layout.TryCreate(assembly, out _);
 
-    public static HangfireConsoleProgress? TryStart(PerformContext context)
+    public static HangfireConsoleProgress? TryStart(PerformContext context, Type? jobType = null, string? assemblyName = null)
     {
         try
         {
-            if (!Layout.TryCreate(FindAssembly(), out var layout))
+            if (!Layout.TryCreate(FindAssembly(jobType, assemblyName), out var layout))
             {
                 return null;
             }
@@ -123,11 +130,55 @@ internal sealed class HangfireConsoleProgress
             .ToList();
     }
 
-    private static Assembly? FindAssembly()
+    /// <summary>
+    /// Returns the console assembly to install: <paramref name="assemblyName"/> when given, otherwise the known console assembly
+    /// that <paramref name="jobType"/> or one of its base types references, otherwise the first known one that can be loaded.
+    /// </summary>
+    internal static Assembly? FindAssembly(Type? jobType = null, string? assemblyName = null)
+    {
+        if (!string.IsNullOrWhiteSpace(assemblyName))
+        {
+            return Load(assemblyName!);
+        }
+
+        var referenced = ReferencedConsoleAssembly(jobType);
+        if (referenced is not null)
+        {
+            return Load(referenced);
+        }
+
+        foreach (var name in KnownAssemblyNames)
+        {
+            if (Load(name) is { } assembly)
+            {
+                return assembly;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReferencedConsoleAssembly(Type? jobType)
+    {
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = jobType; current is not null && current != typeof(object); current = current.BaseType)
+        {
+            var assembly = current.Assembly;
+            referenced.Add(assembly.GetName().Name ?? string.Empty);
+            foreach (var reference in assembly.GetReferencedAssemblies())
+            {
+                referenced.Add(reference.Name ?? string.Empty);
+            }
+        }
+
+        return KnownAssemblyNames.FirstOrDefault(referenced.Contains);
+    }
+
+    private static Assembly? Load(string name)
     {
         foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
         {
-            if (string.Equals(loaded.GetName().Name, AssemblyName, StringComparison.Ordinal))
+            if (string.Equals(loaded.GetName().Name, name, StringComparison.Ordinal))
             {
                 return loaded;
             }
@@ -135,9 +186,9 @@ internal sealed class HangfireConsoleProgress
 
         try
         {
-            return Assembly.Load(new System.Reflection.AssemblyName(AssemblyName));
+            return Assembly.Load(new AssemblyName(name));
         }
-        catch (Exception exception) when (exception is FileNotFoundException or FileLoadException or BadImageFormatException)
+        catch (Exception exception) when (exception is FileNotFoundException or FileLoadException or BadImageFormatException or ArgumentException)
         {
             return null;
         }
@@ -148,7 +199,7 @@ internal sealed class HangfireConsoleProgress
         public static bool TryCreate(Assembly? assembly, out Layout layout)
         {
             layout = null!;
-            if (assembly is null || !string.Equals(assembly.GetName().Name, AssemblyName, StringComparison.Ordinal))
+            if (assembly is null)
             {
                 return false;
             }

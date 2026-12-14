@@ -138,4 +138,4 @@ Descriptions can come from XML comments instead of repeating them in the attribu
 
 ## License
 
-[MIT](LICENSE).
+Source under the Apache License 2.0 ([LICENSE](LICENSE)); official binaries (the NuGet packages) under the Open Source Maintenance Fee EULA ([OSMFEULA.txt](OSMFEULA.txt)).

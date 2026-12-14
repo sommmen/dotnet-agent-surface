@@ -16,8 +16,9 @@ on:
 permissions:
   pull-requests: read
 
+# A later edit of the title supersedes the run still checking the old one.
 concurrency:
-  group: pr-title-lint-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

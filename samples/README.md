@@ -9,7 +9,8 @@ DotNetAgentSurface, without duplicating any operation definitions.
 - The .NET SDK pinned in [`global.json`](../global.json). The `LegacyDesktop`
   sample targets `net472` and runs on Windows only.
 - No credentials or external services: every sample uses in-memory state
-  (SQL Server for Hangfire is an optional edit described below).
+  (SQL Server for Hangfire is an optional edit described below). The one command that talks to a broker,
+  `cap-rabbitmq-probe`, works without one and reports the refused connection.
 
 ## Quick start
 
@@ -59,6 +60,10 @@ processes. A command marked long-running keeps running until you stop it.
 | `DotNetAgentSurface.Samples` | `hangfire-cli Hangfire workflow tests damage-sync-job --workflowOptions '{"tillAgo":"00:15:00"}' --confirm --yes` | Running a job directly and capturing its log transcript | nothing |
 | `DotNetAgentSurface.Samples` | `aspnetcore` | The catalog over `GET/POST /operations` plus API Explorer discovery (long-running web host) | an HTTP client |
 | `DotNetAgentSurface.Samples` | `aspnetcore tasks list-tasks` | The same catalog executed once through the CLI, without starting the web host | nothing |
+| `DotNetAgentSurface.Samples` | `cap CAP consumers run-cap-consumer-orders-created --payload '{"orderId":7,"customer":"Ada"}' --confirm` | Running a `[CapSubscribe]` consumer in-process, without a broker or storage | nothing |
+| `DotNetAgentSurface.Samples` | `cap CAP publish-cap-message --name orders.created --payload '{"orderId":7}' --confirm` | `AddCapPublishOperation` with the publisher runtime: the real send outcome and the `events` side-effect block | nothing |
+| `DotNetAgentSurface.Samples` | `cap CAP list-cap-consumers` | Listing the consumers CAP knows about | nothing |
+| `DotNetAgentSurface.Samples` | `cap-rabbitmq-probe --uri amqp://user:password@host:5672/vhost` | `UseRabbitMqProbe`: an AMQP handshake, credentials and virtual host check that names the broker but never the user or password; without a broker it prints why publishing would be skipped | a RabbitMQ broker for a passing result (optional) |
 | `DotNetAgentSurface.Samples` | `signalr` | The four `send-signalr-*` operations through `POST /operations/{name}` (long-running web host) | an HTTP client, a SignalR client |
 | `DotNetAgentSurface.Samples.LegacyDesktop` | `dotnet run --project samples/DotNetAgentSurface.Samples.LegacyDesktop -- greetings greet --name "Ada" --honorific "Dr."` | `Core` and `CommandLine` on real .NET Framework (`netstandard2.0` build) | Windows with the `net472` targeting pack |
 

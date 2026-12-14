@@ -84,4 +84,4 @@ The design is split by module/feature so each slice stays focused:
 
 ## License
 
-[MIT](LICENSE).
+Source under the Apache License 2.0 ([LICENSE](LICENSE)); official binaries (the NuGet packages) under the Open Source Maintenance Fee EULA ([OSMFEULA.txt](OSMFEULA.txt)).

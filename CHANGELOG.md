@@ -31,6 +31,17 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Changed (licensing)
+
+- **Breaking for consumers who rely on the MIT licence:** the source is now licensed under Apache-2.0 (`LICENSE`), and the official binaries (the NuGet packages) are covered by the Open Source Maintenance Fee EULA (`OSMFEULA.txt`). Every package now declares `PackageLicenseFile` `OSMFEULA.txt` instead of the MIT `PackageLicenseExpression`, and packs both files. Review the EULA before updating.
+
+### Added (samples)
+
+- `das-samples cap` (publish a CAP message, list and run consumers in-process, no broker) and `das-samples cap-rabbitmq-probe` (the `DotNetAgentSurface.Cap.RabbitMq` AMQP probe) demonstrate the two CAP packages. See [samples/README.md](samples/README.md).
+
+### Changed (CI)
+
+- The `build-and-test` job runs on `windows-latest` and `ubuntu-latest`, and both feed the `ci` rollup.
 ### Fixed (DotNetAgentSurface.Hangfire)
 
 - Workflow-test runs now install the console context of the Hangfire.Console assembly the job is compiled against. Before, the library always installed `Hangfire.Console`, so a job built against the `IdentityStream.Hangfire.Console` fork, with Hangfire.Console 1.4.3 also in the output, threw `InvalidCastException` on every `WriteLine` or progress call. The assembly is now chosen from the job type's and its base types' references, preferring `IdentityStream.Hangfire.Console`. `HangfireWorkflowTestRegistrationOptions.ConsoleAssemblyName` lets the host choose it explicitly. The fork 2.0.0 uses the same storage layout, so progress capture works with it too. When no compatible assembly is found, no console context is installed and the job's console calls do nothing.

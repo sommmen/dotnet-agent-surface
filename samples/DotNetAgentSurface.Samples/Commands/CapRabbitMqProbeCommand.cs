@@ -22,7 +22,7 @@ internal static class CapRabbitMqProbeCommand
 
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var amqpUri))
         {
-            throw new UsageException($"'{uri}' is not an absolute AMQP URI.");
+            throw new UsageException("The --uri value is not an absolute AMQP URI.");
         }
 
         var options = new CapPublisherRuntimeOptions().UseRabbitMqProbe(amqpUri);

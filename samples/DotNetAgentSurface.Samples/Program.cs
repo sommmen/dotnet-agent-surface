@@ -40,6 +40,16 @@ var commands = new Dictionary<string, Command>(StringComparer.OrdinalIgnoreCase)
         "aspnetcore [--urls <url> | <category> <operation> ...]",
         AspNetCoreCommand.RunAsync,
         "Long-running when started without an operation (or with --urls): it hosts the web API until stopped. With an operation it runs that operation once through the CLI and exits."),
+    ["cap"] = new(
+        "Publish CAP messages and run CAP consumers in-process, over in-memory storage and transport.",
+        "cap [<category> <operation> ... | list-cap-consumers | generate --output <dir>]",
+        CapCommand.RunAsync,
+        "Runs one operation per process; no broker is needed. `cap` alone lists the categories."),
+    ["cap-rabbitmq-probe"] = new(
+        "Probe a RabbitMQ broker with a real AMQP connection, the way the CAP publisher runtime does before it publishes.",
+        "cap-rabbitmq-probe [--uri <amqp-uri>]",
+        CapRabbitMqProbeCommand.RunAsync,
+        "Defaults to amqp://guest:guest@127.0.0.1:5672/. Without a broker it prints why publishing would be skipped; it never prints the user, password or URI."),
     ["signalr"] = new(
         "The four send-signalr-* operations over HTTP, with a SignalR hub.",
         "signalr [--urls <url>]",

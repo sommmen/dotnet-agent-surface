@@ -7,7 +7,7 @@ namespace DotNetAgentSurface.Hosting.Tests.Integration;
 public sealed class SampleHostEndToEndTests
 {
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(60);
-    private static readonly string[] Commands = ["cli", "mcp", "cli-and-mcp", "hangfire", "hangfire-cli", "aspnetcore", "signalr", "run-async"];
+    private static readonly string[] Commands = ["cli", "mcp", "cli-and-mcp", "hangfire", "hangfire-cli", "aspnetcore", "signalr", "run-async", "cap", "cap-rabbitmq-probe"];
 
     [Fact]
     public async Task Long_string_result_is_written_byte_identical_and_alone_on_stdout()
@@ -46,6 +46,25 @@ public sealed class SampleHostEndToEndTests
         Assert.Equal("Could not resolve the target.\nCandidates:\n  - alpha\n  - beta\n", Encoding.UTF8.GetString(result.StdErr));
     }
 
+    [Fact]
+    public async Task Cap_command_runs_a_consumer_in_process_without_a_broker()
+    {
+        var result = await RunDispatcherAsync("cap", "CAP", "consumers", "run-cap-consumer-orders-created", "--payload", "{\"orderId\":7,\"customer\":\"Ada\"}", "--confirm");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("Handled order 7 for Ada.", Encoding.UTF8.GetString(result.StdOut));
+    }
+
+    [Fact]
+    public async Task Cap_rabbitmq_probe_reports_an_unreachable_broker_without_leaking_credentials()
+    {
+        var result = await RunDispatcherAsync("cap-rabbitmq-probe", "--uri", "amqp://probe-user:probe-secret@127.0.0.1:1/probe-vhost");
+
+        Assert.Equal(0, result.ExitCode);
+        var stdout = Encoding.UTF8.GetString(result.StdOut);
+        Assert.Contains("Publishing would be skipped", stdout);
+        Assert.DoesNotContain("probe-secret", stdout);
+    }
     [Fact]
     public async Task Usage_error_exits_two()
     {
@@ -281,6 +300,8 @@ public sealed class SampleHostEndToEndTests
     [InlineData("hangfire-cli")]
     [InlineData("aspnetcore")]
     [InlineData("signalr")]
+    [InlineData("cap")]
+    [InlineData("cap-rabbitmq-probe")]
     public async Task Command_help_prints_its_usage_and_exits_zero(string command)
     {
         var result = await RunDispatcherAsync(command, "--help");

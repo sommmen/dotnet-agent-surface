@@ -17,7 +17,7 @@
     <PackageProjectUrl>https://github.com/sommmen/dotnet-agent-surface</PackageProjectUrl>
     <RepositoryUrl>https://github.com/sommmen/dotnet-agent-surface</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseFile>OSMFEULA.txt</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>agent;mcp;model-context-protocol;cli;ai;llm</PackageTags>
     <PackageIcon>icon.png</PackageIcon>
@@ -50,6 +50,11 @@
   <PropertyGroup>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' OR '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)..\OSMFEULA.txt" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Nerdbank.GitVersioning" PrivateAssets="all" />

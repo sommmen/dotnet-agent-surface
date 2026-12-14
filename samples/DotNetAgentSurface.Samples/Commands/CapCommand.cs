@@ -4,7 +4,6 @@ using DotNetAgentSurface.Hosting;
 using DotNetCore.CAP;
 using DotNetCore.CAP.Messages;
 using DotNetCore.CAP.Transport;
-using Microsoft.Extensions.DependencyInjection;
 using Savorboard.CAP.InMemoryMessageQueue;
 
 namespace DotNetAgentSurface.Samples.Commands;

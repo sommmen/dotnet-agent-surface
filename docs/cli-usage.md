@@ -78,10 +78,69 @@ return await AgentSurfaceCliHost.RunAsync(args,
 Help, `generate`, `check` and `skill` build neither the application nor run the credential resolver, which runs only just before an operation executes (after the services factory has produced the provider it receives). Commands that need the catalog but no secrets can build a cheap tooling application through `context.IsCatalogOnly`. A `Lazy<T>` built inside the catalog factory is the same one the services factory returns, so the application is built once per process. `SkillName`, `SkillDescription`, `ExecutableName` and `SkillGlobalOptions` all flow into `generate`; the credential flag, its environment variable and the consumer flags are listed there automatically, and `SkillGlobalOptions` adds more.
 #### One process for many calls
 
-Each CLI run pays the application's startup cost. A long-running companion is the next step and is not part of `RunAsync`: host the same catalog with `DotNetAgentSurface.Mcp` over stdio (`myserver` already does this through `AgentSurfaceApplication`), or add a small `serve` verb that reads one JSON line per call (`{"operation":"...","inputs":{...}}`) and writes one result line, reusing the lazy provider and the same invoker, policies and filters. Credentials would still be per call, resolved by the same flag, environment and resolver chain, so a stale token never outlives its call.
+Each CLI run pays the application's startup cost. `AgentSurfaceCliHost.ServeAsync` is the opt-in resident mode: the catalog is built once, the service provider is built lazily on the first call, and every call then runs in its own dependency-injection scope with the same invoker, safety policies, confirmation, filters and credential chain as `RunAsync`. The consumer owns the verb: `serve` is not reserved by `RunAsync`, and one-shot behaviour is unchanged. Only one stdio host can own a process.
 
-Two constraints shape that mode, and the work is tracked in [#177](https://github.com/sommmen/dotnet-agent-surface/issues/177):
+**Why a snapshot.** On Windows a process that runs `dotnet out\app.dll` keeps `app.dll` and its dependencies open, so `dotnet build` of that application fails with `MSB3027`/`MSB3021` while the process lives. A resident session must therefore run from a copy. `AgentSurfaceCliHost.PrepareServeSnapshotAsync(sourceEntryAssemblyPath, snapshotDirectory)` copies the framework-dependent build output (the whole folder of the entry assembly, including `.deps.json`, `.runtimeconfig.json`, satellites and native libraries) into a new or empty directory and returns the staged entry assembly. Run it as a short-lived verb that exits, then start the client on the staged copy:
 
-- **It must never lock the application's build output.** A resident process that runs from the application's own build output holds the application's and the tool's DLLs open, so `dotnet build` of that application fails with file-lock errors while an agent session is open. A long-running mode that blocks building defeats the inner loop it is meant to speed up.
-- **Connection-scoped hub methods need it.** `AddSignalRClientHub` opens one `HubConnection` per call and closes it afterwards, so a method whose meaning depends on the connection (group subscribe and unsubscribe, cancel by request id, a subscription that outlives one call) cannot work in a one-shot CLI. Only a process that keeps the connection open between calls can offer them.
+```text
+dotnet out\mytool.dll prepare-serve C:\Users\me\.mytool\snapshots\1
+dotnet C:\Users\me\.mytool\snapshots\1\mytool.dll serve --protocol jsonl
+dotnet C:\Users\me\.mytool\snapshots\1\mytool.dll serve --protocol mcp
+```
 
+The client starts the staged `dotnet <staged>\mytool.dll serve ...` command itself, so it owns exactly the process that serves and exits. A `serve` started from the original build output is refused with exit code 2 and a message that asks for a prepared snapshot. `ServeAsync` and `PrepareServeSnapshotAsync` are wired by the consumer's `Main`:
+
+```csharp
+if (args is ["prepare-serve", var directory])
+{
+    Console.WriteLine(await AgentSurfaceCliHost.PrepareServeSnapshotAsync(typeof(Program).Assembly.Location, directory));
+    return 0;
+}
+
+if (args is ["serve", ..])
+{
+    var protocol = args.Contains("mcp") ? AgentSurfaceCliServeProtocol.McpStdio : AgentSurfaceCliServeProtocol.JsonLines;
+    var index = Array.IndexOf(args, "--idle-timeout-seconds");
+    var idle = TimeSpan.FromSeconds(index < 0 ? 300 : int.Parse(args[index + 1]));
+    return await AgentSurfaceCliHost.ServeAsync([], catalog, BuildServices, Configure,
+        new AgentSurfaceCliServeOptions { Protocol = protocol, IdleTimeout = idle });
+}
+
+return await AgentSurfaceCliHost.RunAsync(args, catalog, BuildServices, Configure);
+```
+
+`BuildServices` must return a provider that supports scopes (a `ServiceProvider` from `IServiceCollection` does) and must serve every operation of the catalog: the context it receives has no `Operation`. Register per-call state as scoped.
+
+**JSON lines.** One UTF-8 JSON object per line on stdin, one response line on stdout, no prompt or banner. A line over 1 MiB is answered with a usage error and skipped. Requests:
+
+```json
+{"operation":"tasks add-task","inputs":{"title":"Write docs"},"confirm":false,"yes":false,"full":false,"credential":"<token>"}
+{"command":"exit"}
+```
+
+`operation` is the command path (`tasks add-task`) or a bare name or alias that is unique in the catalog. `inputs` are passed to the operation unchanged as JSON, so `null`, arrays and literal `-` keep their meaning; unknown or missing inputs are usage errors. Only `operation` is required. Responses:
+
+```json
+{"exitCode":0,"output":"added: Write docs"}
+{"exitCode":0,"output":"...","sideEffects":{"audit":"..."}}
+{"exitCode":1,"code":"operation_failed","error":"title is blocked"}
+{"exitCode":2,"code":"usage","error":"Unknown input 'surprise' for 'ping'. Inputs: none."}
+{"exitCode":1,"code":"stale_build","error":"Build output changed. Prepare a new snapshot and restart this serve session."}
+{"exitCode":0,"output":"bye"}
+```
+
+`output` is the rendered result as one escaped string (TOON by default, the configured renderer otherwise, `full` lifts the projection limits), and non-empty side effects come beside it. A malformed line gets one usage-error response and serving continues. The per-call `exitCode` is 0 on success, 1 for an operation failure, 2 for a usage error and 130 for a cancelled call. The process exit code is 0 on `exit`, end of input or idle timeout, 2 for a launch or configuration error (including a start from the original build output), 1 when the environment guard refuses or on a fatal error, and 130 on external cancellation.
+
+**MCP.** `--protocol mcp` serves the catalog's MCP tools over stdio as newline-delimited JSON-RPC, using the same tool names, aliases and results as the application MCP host. There is no exit tool: close stdin. Progress and elicitation are not part of this API; request cancellation is.
+
+**Safety and credentials, as in the one-shot CLI.** The environment guard, `OnFlagsParsed`, the safety policies, custom policies and filters run for every call, and the guard refuses with the same message before anything is built. A dangerous operation is refused until the request carries `"confirm":true` and `"yes":true` (`yes` alone is not approval; MCP uses `_meta["io.dotnetagentsurface/confirmation"]` with `{"confirmed":true}` or `{"dangerousConfirmed":true}`). The credential is per call: the `credential` request field, or `_meta["io.dotnetagentsurface/credential"]` in MCP, beats the environment variable, which beats the resolver. The credential flag itself (`--token`) is rejected at startup, the value is never an operation input and is never logged or echoed, and the `CliCredentialAccessor` is cleared before the next call can start. Calls run one at a time, so a concurrent MCP client cannot see another call's credential. Services must read the credential during the call and must not cache it in singletons.
+
+**Stdout stays protocol only.** While serving, `Console.Out` is redirected process-wide to stderr, so logs, factory output and writes from background threads cannot corrupt the protocol. Do not capture or open the raw stdout yourself, and write nothing to it before `ServeAsync` starts. Diagnostics, including the idle stop message, go to stderr.
+
+**Rebuilds, staleness and restart.** The snapshot records the length and last write time of every file in the original output. Before each call the host compares them with the output; a changed, added or removed file (or an unreadable output) makes the session stale for good, and every later call is answered with `stale_build` (an MCP tool error with the same message) without running anything. A call that was already running finishes. To pick up the rebuild, stop the process, prepare a new snapshot and start it again; delete a snapshot directory yourself after its process has exited. Detection is stat-based: a rebuild that leaves every length and timestamp unchanged is not detected, and there is no hot reload.
+
+**Idle timeout.** `IdleTimeout` (default five minutes, `--idle-timeout-seconds` in the snippet) stops the process with exit code 0 when no request arrives for that long, with stdin still open. The countdown is suspended while a call runs, so a call longer than the timeout is never cut short, and restarts when the last response is sent.
+
+**Deployment restrictions.** The guarantee covers framework-dependent local output. Do not open, watch, load plugins from or write logs into the original output folder from the served process, do not point probing or additional-deps paths at it, and do not use symbolic links or junctions inside the output (preparation rejects them). Use a restricted directory you own for snapshots; they hold a copy of everything the build shipped.
+
+**Not part of this mode.** Connection-scoped hub methods stay open: `AddSignalRClientHub` still opens one `HubConnection` per call and closes it afterwards, so group subscribe and unsubscribe, cancel by request id or a subscription that outlives one call cannot work yet, even in a resident process. A session-bound hub connection remains tracked in [#191](https://github.com/sommmen/dotnet-agent-surface/issues/191). Automatic re-snapshot or reload after a rebuild is likewise not offered.

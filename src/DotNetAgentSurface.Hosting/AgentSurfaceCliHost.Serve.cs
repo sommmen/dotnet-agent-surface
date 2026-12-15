@@ -94,7 +94,7 @@ public static partial class AgentSurfaceCliHost
                 var session = new ServeSession(context, options, lazy, invoker, snapshot);
                 exitCode = mcp
                     ? await ServeMcpAsync(fullCatalog.ForSurface(AgentSurface.Mcp), invoker, session, mcpInput!, mcpOutput!, error, serveOptions.IdleTimeout, cancellation.Token).ConfigureAwait(false)
-                    : await ServeJsonLinesAsync(fullCatalog.ForSurface(AgentSurface.Cli), session, options.Renderer ?? new ToonAgentOutputRenderer(), input!, output, error, serveOptions.IdleTimeout, cancellation.Token).ConfigureAwait(false);
+                    : await ServeJsonLinesAsync(fullCatalog.ForSurface(AgentSurface.Cli), session, invoker, options.Renderer ?? new ToonAgentOutputRenderer(), input!, output, error, serveOptions.IdleTimeout, cancellation.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -202,6 +202,7 @@ public static partial class AgentSurfaceCliHost
     private static async Task<int> ServeJsonLinesAsync(
         OperationCatalog catalog,
         ServeSession session,
+        OperationInvoker invoker,
         IAgentOutputRenderer renderer,
         TextReader input,
         TextWriter output,
@@ -253,7 +254,7 @@ public static partial class AgentSurfaceCliHost
                 return 130;
             }
 
-            var response = await HandleLineAsync(item.Line, catalog, session, renderer, cancellationToken).ConfigureAwait(false);
+            var response = await HandleLineAsync(item.Line, catalog, session, invoker, renderer, cancellationToken).ConfigureAwait(false);
             if (response is null)
             {
                 Respond(output, """{"exitCode":0,"output":"bye"}""");
@@ -268,6 +269,7 @@ public static partial class AgentSurfaceCliHost
         string line,
         OperationCatalog catalog,
         ServeSession session,
+        OperationInvoker invoker,
         IAgentOutputRenderer renderer,
         CancellationToken cancellationToken)
     {
@@ -281,8 +283,17 @@ public static partial class AgentSurfaceCliHost
 
             var operation = ServeProtocol.Resolve(catalog, request.Operation!);
             ServeProtocol.ValidateInputs(operation, request.Inputs);
-            var invocation = await session.InvokeAsync(operation, request.Inputs, ServeProtocol.Confirmation(request), request.Credential, cancellationToken).ConfigureAwait(false);
-            return ServeProtocol.Render(operation, request, invocation, renderer);
+            var confirmation = ServeProtocol.Confirmation(request);
+            return await session.RunAsync(
+                AgentSurface.Cli,
+                Guid.NewGuid().ToString("N"),
+                request.Credential,
+                async (invocationContext, token) =>
+                {
+                    var invocation = await invoker.InvokeAsync(operation, request.Inputs, token, confirmation, invocationContext).ConfigureAwait(false);
+                    return ServeProtocol.Render(operation, request, invocation, renderer);
+                },
+                cancellationToken).ConfigureAwait(false);
         }
         catch (AgentSurfaceConfigurationException exception)
         {

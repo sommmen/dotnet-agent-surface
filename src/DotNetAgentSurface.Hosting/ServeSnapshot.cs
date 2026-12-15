@@ -226,6 +226,11 @@ internal sealed class ServeSnapshot
             await from.CopyToAsync(to, cancellationToken).ConfigureAwait(false);
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
+        }
+
         File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
     }
 

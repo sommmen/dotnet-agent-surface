@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
-using DotNetAgentSurface.Core;
 using Microsoft.Extensions.DependencyInjection;
 using static DotNetAgentSurface.Hosting.Tests.Integration.AgentSurfaceCliHostServeTests;
 

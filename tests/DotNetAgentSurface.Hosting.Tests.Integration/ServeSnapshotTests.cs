@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using DotNetAgentSurface.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -376,14 +375,14 @@ public sealed class ServeSnapshotTests : IDisposable
                 """{"command":"exit"}"""));
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(6, result.Lines.Count);
-        Assert.Equal("pong", result.Lines[0].GetProperty("output").GetString()?.Trim());
-        Assert.Equal(0, result.Lines[1].GetProperty("exitCode").GetInt32());
-        const string StaleLine = """{"exitCode":1,"code":"stale_build","error":"Build output changed. Prepare a new snapshot and restart this serve session."}""";
-        Assert.Equal(StaleLine, result.Lines[2].GetRawText());
-        Assert.Equal("usage", result.Lines[3].GetProperty("code").GetString());
-        Assert.Equal(StaleLine, result.Lines[4].GetRawText());
-        Assert.Equal("""{"exitCode":0,"output":"bye"}""", result.Lines[5].GetRawText());
+        Assert.Equal(6, result.Responses.Count);
+        Assert.Equal("pong", result.Responses[0].GetProperty("output").GetString()?.Trim());
+        Assert.Equal(0, result.Responses[1].GetProperty("exitCode").GetInt32());
+        const string staleLine = """{"exitCode":1,"code":"stale_build","error":"Build output changed. Prepare a new snapshot and restart this serve session."}""";
+        Assert.Equal(staleLine, result.Responses[2].GetRawText());
+        Assert.Equal("usage", result.Responses[3].GetProperty("code").GetString());
+        Assert.Equal(staleLine, result.Responses[4].GetRawText());
+        Assert.Equal("""{"exitCode":0,"output":"bye"}""", result.Responses[5].GetRawText());
         Assert.Equal(2, counters.Scopes);
         Assert.Equal(2, counters.Calls);
     }
@@ -396,9 +395,9 @@ public sealed class ServeSnapshotTests : IDisposable
 
         var result = await ServeAsync(counters, Lines("""{"operation":"remove-source"}""", """{"operation":"ping"}"""));
 
-        Assert.Equal("stale_build", result.Lines[1].GetProperty("code").GetString());
-        Assert.StartsWith("Build output is not readable: ", result.Lines[1].GetProperty("error").GetString());
-        Assert.EndsWith(". Prepare a new snapshot and restart this serve session.", result.Lines[1].GetProperty("error").GetString());
+        Assert.Equal("stale_build", result.Responses[1].GetProperty("code").GetString());
+        Assert.StartsWith("Build output is not readable: ", result.Responses[1].GetProperty("error").GetString());
+        Assert.EndsWith(". Prepare a new snapshot and restart this serve session.", result.Responses[1].GetProperty("error").GetString());
         Assert.Equal(1, counters.Calls);
     }
 
@@ -500,7 +499,7 @@ public sealed class ServeSnapshotTests : IDisposable
             .AddScoped(provider => { provider.GetRequiredService<Counters>().Scopes++; return new ScopeMarker(); })
             .BuildServiceProvider();
 
-    private sealed record ServeResult(int ExitCode, List<JsonElement> Lines, string RawOutput, string Error);
+    private sealed record ServeResult(int ExitCode, List<JsonElement> Responses, string RawOutput, string Error);
 
     private sealed class LineReader(string[] lines) : StringReader(string.Join('\n', lines) + "\n");
 

@@ -72,7 +72,7 @@ public static partial class AgentSurfaceCliHost
             Console.CancelKeyPress += onCancel;
         }
 
-        var exitCode = 0;
+        int exitCode;
         Console.SetOut(Console.Error);
         try
         {

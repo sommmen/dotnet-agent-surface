@@ -51,12 +51,12 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(1, rootBuilds);
-        Assert.Equal(3, result.Lines.Count);
-        var ids = result.Lines.Take(2).Select(line => Assert.IsType<string>(OutputOf(line))).ToArray();
+        Assert.Equal(3, result.Responses.Count);
+        var ids = result.Responses.Take(2).Select(line => Assert.IsType<string>(OutputOf(line))).ToArray();
         Assert.NotEqual(ids[0], ids[1]);
         Assert.Equal(2, probes.Count);
         Assert.All(probes, probe => Assert.True(probe.Disposed));
-        Assert.Equal("""{"exitCode":0,"output":"bye"}""", result.Lines[2].GetRawText());
+        Assert.Equal("""{"exitCode":0,"output":"bye"}""", result.Responses[2].GetRawText());
     }
 
     [Fact]
@@ -108,11 +108,11 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             Services);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal([1, 1, 1, 0, 0], result.Lines.Select(line => line.GetProperty("exitCode").GetInt32()));
-        Assert.Equal("operation_failed", result.Lines[0].GetProperty("code").GetString());
-        Assert.Contains("confirm", result.Lines[0].GetProperty("error").GetString());
-        Assert.Equal("wiped", OutputOf(result.Lines[3]));
-        Assert.Equal("archived", OutputOf(result.Lines[4]));
+        Assert.Equal([1, 1, 1, 0, 0], result.Responses.Select(line => line.GetProperty("exitCode").GetInt32()));
+        Assert.Equal("operation_failed", result.Responses[0].GetProperty("code").GetString());
+        Assert.Contains("confirm", result.Responses[0].GetProperty("error").GetString());
+        Assert.Equal("wiped", OutputOf(result.Responses[3]));
+        Assert.Equal("archived", OutputOf(result.Responses[4]));
     }
 
     [Fact]
@@ -124,10 +124,10 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             options => options.Policies.Add(new DenyBlockedTitle()));
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(1, result.Lines[0].GetProperty("exitCode").GetInt32());
-        Assert.Equal("operation_failed", result.Lines[0].GetProperty("code").GetString());
-        Assert.Equal("title is blocked", result.Lines[0].GetProperty("error").GetString());
-        Assert.Equal("added fine", OutputOf(result.Lines[1]));
+        Assert.Equal(1, result.Responses[0].GetProperty("exitCode").GetInt32());
+        Assert.Equal("operation_failed", result.Responses[0].GetProperty("code").GetString());
+        Assert.Equal("title is blocked", result.Responses[0].GetProperty("error").GetString());
+        Assert.Equal("added fine", OutputOf(result.Responses[1]));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             () => Services(services => services.AddScoped<IOperationInvocationFilter, AuditFilter>()),
             options => options.ResolveFiltersFromServices = true);
 
-        var audits = result.Lines.Take(2).Select(line => line.GetProperty("sideEffects").GetProperty("audit").GetString()).ToArray();
+        var audits = result.Responses.Take(2).Select(line => line.GetProperty("sideEffects").GetProperty("audit").GetString()).ToArray();
         Assert.All(audits, audit => Assert.False(string.IsNullOrEmpty(audit)));
         Assert.NotEqual(audits[0], audits[1]);
     }
@@ -164,12 +164,12 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
         Environment.SetEnvironmentVariable("TEST_SERVE_TOKEN", null);
         var withResolver = await ServeAsync(Lines("""{"operation":"whoami"}""", """{"operation":"whoami"}""", """{"operation":"ping"}"""), Build, Configure);
 
-        Assert.Equal("credential=from-request;accessor=from-request", OutputOf(withEnvironment.Lines[0]));
-        Assert.Equal("credential=from-env;accessor=from-env", OutputOf(withEnvironment.Lines[1]));
-        Assert.Equal("credential=minted;accessor=minted", OutputOf(withResolver.Lines[0]));
-        Assert.Equal(2, withResolver.Lines[1].GetProperty("exitCode").GetInt32());
-        Assert.Equal("no way to mint a credential", withResolver.Lines[1].GetProperty("error").GetString());
-        Assert.Equal("pong", OutputOf(withResolver.Lines[2]));
+        Assert.Equal("credential=from-request;accessor=from-request", OutputOf(withEnvironment.Responses[0]));
+        Assert.Equal("credential=from-env;accessor=from-env", OutputOf(withEnvironment.Responses[1]));
+        Assert.Equal("credential=minted;accessor=minted", OutputOf(withResolver.Responses[0]));
+        Assert.Equal(2, withResolver.Responses[1].GetProperty("exitCode").GetInt32());
+        Assert.Equal("no way to mint a credential", withResolver.Responses[1].GetProperty("error").GetString());
+        Assert.Equal("pong", OutputOf(withResolver.Responses[2]));
         Assert.Equal(3, resolverCalls);
         Assert.Null(accessor.Credential);
     }
@@ -184,8 +184,8 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             () => Services(services => services.AddSingleton(accessor)),
             options => options.Credential = new() { Flag = "--token", Accessor = accessor });
 
-        Assert.Equal("credential=one;accessor=one", OutputOf(result.Lines[0]));
-        Assert.Equal("pong", OutputOf(result.Lines[1]));
+        Assert.Equal("credential=one;accessor=one", OutputOf(result.Responses[0]));
+        Assert.Equal("pong", OutputOf(result.Responses[1]));
         Assert.Null(accessor.Credential);
     }
 
@@ -226,18 +226,18 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             Services);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(9, result.Lines.Count);
-        Assert.All(result.Lines.Take(7), line =>
+        Assert.Equal(9, result.Responses.Count);
+        Assert.All(result.Responses.Take(7), line =>
         {
             Assert.Equal(2, line.GetProperty("exitCode").GetInt32());
             Assert.Equal("usage", line.GetProperty("code").GetString());
         });
-        Assert.Contains("nope", result.Lines[2].GetProperty("error").GetString());
-        Assert.Contains("ambiguous", result.Lines[3].GetProperty("error").GetString());
-        Assert.Contains("surprise", result.Lines[4].GetProperty("error").GetString());
-        Assert.Contains("title", result.Lines[5].GetProperty("error").GetString());
-        Assert.Equal("a-list", OutputOf(result.Lines[7]));
-        Assert.Equal("pong", OutputOf(result.Lines[8]));
+        Assert.Contains("nope", result.Responses[2].GetProperty("error").GetString());
+        Assert.Contains("ambiguous", result.Responses[3].GetProperty("error").GetString());
+        Assert.Contains("surprise", result.Responses[4].GetProperty("error").GetString());
+        Assert.Contains("title", result.Responses[5].GetProperty("error").GetString());
+        Assert.Equal("a-list", OutputOf(result.Responses[7]));
+        Assert.Equal("pong", OutputOf(result.Responses[8]));
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             Assert.Equal(0, result.ExitCode);
             Assert.DoesNotContain("host noise", result.RawOutput);
             Assert.Contains("host noise", consoleError.ToString());
-            Assert.Equal("done", OutputOf(result.Lines[0]));
+            Assert.Equal("done", OutputOf(result.Responses[0]));
             Assert.Same(originalOut, Console.Out);
         }
         finally
@@ -274,7 +274,7 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
 
             Assert.Equal(0, result.ExitCode);
             Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3), $"took {stopwatch.Elapsed}");
-            Assert.Equal("pong", OutputOf(result.Lines.Single()));
+            Assert.Equal("pong", OutputOf(result.Responses.Single()));
             Assert.Contains("Idle", result.Error);
         }
         finally
@@ -292,8 +292,8 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
             idle: TimeSpan.FromMilliseconds(200));
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal("slept", OutputOf(result.Lines[0]));
-        Assert.Equal("bye", OutputOf(result.Lines[1]));
+        Assert.Equal("slept", OutputOf(result.Responses[0]));
+        Assert.Equal("bye", OutputOf(result.Responses[1]));
         Assert.DoesNotContain("Idle", result.Error);
     }
 
@@ -303,7 +303,7 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
         var result = await ServeAsync(Lines("""{"operation":"ping"}"""), Services);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal("pong", OutputOf(result.Lines.Single()));
+        Assert.Equal("pong", OutputOf(result.Responses.Single()));
     }
 
     [Fact]
@@ -420,7 +420,7 @@ public sealed class AgentSurfaceCliHostServeTests : IDisposable
         return new ServeResult(exitCode, lines, output.ToString(), error.ToString());
     }
 
-    private sealed record ServeResult(int ExitCode, List<JsonElement> Lines, string RawOutput, string Error);
+    private sealed record ServeResult(int ExitCode, List<JsonElement> Responses, string RawOutput, string Error);
 
     // Blocks like an open stdin pipe until a line is sent or the pipe is completed.
     private sealed class PipeReader : TextReader

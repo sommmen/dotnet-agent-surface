@@ -84,7 +84,7 @@ internal sealed class ServeSnapshot
             }
 
             var entry = Path.GetFileName(sourceEntry);
-            await WriteManifestAsync(Path.Combine(destination, ManifestFileName), sourceRoot, entry, before, cancellationToken).ConfigureAwait(false);
+            await WriteManifestAsync(Path.Combine(destination, ManifestFileName), new ManifestContent(sourceRoot, entry, before), cancellationToken).ConfigureAwait(false);
             return Path.Combine(destination, entry);
         }
         catch
@@ -234,14 +234,14 @@ internal sealed class ServeSnapshot
         File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
     }
 
-    private static async Task WriteManifestAsync(string path, string sourceRoot, string entry, SortedDictionary<string, FileStamp> files, CancellationToken cancellationToken)
+    private static async Task WriteManifestAsync(string path, ManifestContent content, CancellationToken cancellationToken)
     {
         var manifest = new
         {
             version = ManifestVersion,
-            sourceRoot,
-            entry,
-            files = files.Select(pair => new { path = pair.Key, length = pair.Value.Length, lastWriteUtcTicks = pair.Value.LastWriteUtcTicks }),
+            sourceRoot = content.SourceRoot,
+            entry = content.Entry,
+            files = content.Files.Select(pair => new { path = pair.Key, length = pair.Value.Length, lastWriteUtcTicks = pair.Value.LastWriteUtcTicks }),
         };
         await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         await JsonSerializer.SerializeAsync(stream, manifest, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
@@ -264,7 +264,7 @@ internal sealed class ServeSnapshot
 
             var sourceRoot = root.GetProperty("sourceRoot").GetString();
             entry = root.GetProperty("entry").GetString();
-            if (string.IsNullOrWhiteSpace(sourceRoot) || !Path.IsPathRooted(sourceRoot) || string.IsNullOrWhiteSpace(entry))
+            if (!IsValidManifestTarget(sourceRoot, entry))
             {
                 reason = "The manifest has no valid source root or entry.";
                 return false;
@@ -276,7 +276,7 @@ internal sealed class ServeSnapshot
                 files[file.GetProperty("path").GetString()!] = new FileStamp(file.GetProperty("length").GetInt64(), file.GetProperty("lastWriteUtcTicks").GetInt64());
             }
 
-            snapshot = new ServeSnapshot(TrimSeparators(sourceRoot), files);
+            snapshot = new ServeSnapshot(TrimSeparators(sourceRoot!), files);
             reason = null;
             return true;
         }
@@ -286,6 +286,9 @@ internal sealed class ServeSnapshot
             return false;
         }
     }
+
+    private static bool IsValidManifestTarget(string? sourceRoot, string? entry) =>
+        !string.IsNullOrWhiteSpace(entry) && !string.IsNullOrWhiteSpace(sourceRoot) && Path.IsPathRooted(sourceRoot);
 
     private static bool Overlaps(string first, string second)
     {
@@ -328,4 +331,6 @@ internal sealed class ServeSnapshot
     }
 
     private readonly record struct FileStamp(long Length, long LastWriteUtcTicks);
+
+    private readonly record struct ManifestContent(string SourceRoot, string Entry, SortedDictionary<string, FileStamp> Files);
 }

@@ -20,7 +20,10 @@ internal sealed class ServeLineReader : IDisposable
     }
 
     /// <summary>One line, an oversized line that was drained, or the end of the input when <see cref="Line"/> is null and <see cref="IsOversize"/> is false.</summary>
-    internal readonly record struct Item(string? Line, bool IsOversize);
+    internal readonly record struct Item(string? Line, bool IsOversize)
+    {
+        internal bool IsEnd => Line is null && !IsOversize;
+    }
 
     internal ValueTask<Item> ReadAsync(CancellationToken cancellationToken) => _channel.Reader.ReadAsync(cancellationToken);
 

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DotNetAgentSurface.Core;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,23 +8,9 @@ internal sealed class ServeSession(
     AgentSurfaceCliContext context,
     AgentSurfaceCliHostOptions options,
     IServiceProvider services,
-    OperationInvoker invoker,
     ServeSnapshot? snapshot = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-
-    internal ValueTask<OperationInvocationResult> InvokeAsync(
-        OperationDescriptor operation,
-        IReadOnlyDictionary<string, JsonElement> inputs,
-        OperationConfirmation confirmation,
-        string? requestCredential,
-        CancellationToken cancellationToken) =>
-        RunAsync(
-            AgentSurface.Cli,
-            Guid.NewGuid().ToString("N"),
-            requestCredential,
-            (invocation, token) => invoker.InvokeAsync(operation, inputs, token, confirmation, invocation),
-            cancellationToken);
 
     /// <summary>
     /// Runs <paramref name="run"/> as one guarded call: serialised by the call gate, refused when the build output changed, in its

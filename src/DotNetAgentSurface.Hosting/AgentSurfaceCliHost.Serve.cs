@@ -31,12 +31,7 @@ public static partial class AgentSurfaceCliHost
         var options = new AgentSurfaceCliHostOptions();
         configure?.Invoke(options);
         ValidateOptions(options);
-        serveOptions ??= new AgentSurfaceCliServeOptions();
-        if (!Enum.IsDefined(serveOptions.Protocol))
-        {
-            throw new ArgumentOutOfRangeException(nameof(serveOptions), serveOptions.Protocol, "Unknown serve protocol.");
-        }
-
+        serveOptions = ResolveServeOptions(serveOptions);
         var originalOut = Console.Out;
         var error = options.Error ?? Console.Error;
         var gate = GateServeSnapshot(serveOptions, error);
@@ -57,30 +52,46 @@ public static partial class AgentSurfaceCliHost
             Error = error,
         };
 
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var onCancel = HookCancelKeyPress(options, cancellation);
         Console.SetOut(Console.Error);
         try
         {
-            int exitCode;
-            try
-            {
-                exitCode = await RunServeAsync(launch, cancellation.Token).ConfigureAwait(false);
-            }
-            finally
-            {
-                if (onCancel is not null)
-                {
-                    Console.CancelKeyPress -= onCancel;
-                }
-            }
-
-            return await DisposeServeServicesAsync(launch, exitCode).ConfigureAwait(false);
+            return await RunWithCancelHookAsync(launch, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             Console.SetOut(originalOut);
         }
+    }
+
+    private static AgentSurfaceCliServeOptions ResolveServeOptions(AgentSurfaceCliServeOptions? serveOptions)
+    {
+        serveOptions ??= new AgentSurfaceCliServeOptions();
+        if (!Enum.IsDefined(serveOptions.Protocol))
+        {
+            throw new ArgumentOutOfRangeException(nameof(serveOptions), serveOptions.Protocol, "Unknown serve protocol.");
+        }
+
+        return serveOptions;
+    }
+
+    private static async Task<int> RunWithCancelHookAsync(ServeLaunch launch, CancellationToken cancellationToken)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var onCancel = HookCancelKeyPress(launch.Options, cancellation);
+        int exitCode;
+        try
+        {
+            exitCode = await RunServeAsync(launch, cancellation.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (onCancel is not null)
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+        }
+
+        return await DisposeServeServicesAsync(launch, exitCode).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -217,7 +228,7 @@ public static partial class AgentSurfaceCliHost
         var runtime = new ServeRuntime
         {
             Catalog = fullCatalog.ForSurface(mcp ? AgentSurface.Mcp : AgentSurface.Cli),
-            Session = new ServeSession(context, options, lazy, invoker, launch.Snapshot),
+            Session = new ServeSession(context, options, lazy, launch.Snapshot),
             Invoker = invoker,
             Renderer = options.Renderer ?? new ToonAgentOutputRenderer(),
             Error = launch.Error,
@@ -254,7 +265,7 @@ public static partial class AgentSurfaceCliHost
         while (true)
         {
             var read = await ReadServeItemAsync(reader, runtime, cancellationToken).ConfigureAwait(false);
-            if (read is not { } item || (item.Line is null && !item.IsOversize))
+            if (read is not { IsEnd: false } item)
             {
                 return 0;
             }

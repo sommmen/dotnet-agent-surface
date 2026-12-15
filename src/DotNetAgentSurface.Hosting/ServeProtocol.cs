@@ -15,6 +15,8 @@ internal sealed record ServeRequest(
     bool Full,
     string? Credential);
 
+internal readonly record struct ServeEnvelope(int ExitCode, string? Code, string? Error, string? Output, IReadOnlyDictionary<string, object?>? SideEffects);
+
 internal static class ServeProtocol
 {
     private static readonly HashSet<string> RequestFields = new(["operation", "inputs", "confirm", "yes", "full", "credential", "command"], StringComparer.Ordinal);
@@ -29,12 +31,9 @@ internal static class ServeProtocol
         }
 
         RejectUnknownFields(root);
-        var command = ReadString(root, "command");
-        if (command is not null)
+        if (ReadString(root, "command") is { } command)
         {
-            return command.Equals("exit", StringComparison.OrdinalIgnoreCase)
-                ? new ServeRequest("exit", null, [], false, false, false, null)
-                : throw new AgentSurfaceConfigurationException($"Unknown command '{command}'. The only command is 'exit'.");
+            return ParseCommand(command);
         }
 
         var operation = ReadString(root, "operation");
@@ -45,6 +44,11 @@ internal static class ServeProtocol
 
         return new ServeRequest(null, operation, ReadInputs(root), ReadBoolean(root, "confirm"), ReadBoolean(root, "yes"), ReadBoolean(root, "full"), ReadString(root, "credential"));
     }
+
+    private static ServeRequest ParseCommand(string command) =>
+        command.Equals("exit", StringComparison.OrdinalIgnoreCase)
+            ? new ServeRequest("exit", null, [], false, false, false, null)
+            : throw new AgentSurfaceConfigurationException($"Unknown command '{command}'. The only command is 'exit'.");
 
     private static JsonDocument ParseDocument(string line)
     {
@@ -145,10 +149,10 @@ internal static class ServeProtocol
             : request.Confirm ? OperationConfirmation.Confirmed : OperationConfirmation.None;
 
     internal static string Success(string output, IReadOnlyDictionary<string, object?> sideEffects) =>
-        Envelope(0, null, null, output, sideEffects);
+        Envelope(new ServeEnvelope(0, null, null, output, sideEffects));
 
     internal static string Failure(int exitCode, string code, string error, IReadOnlyDictionary<string, object?>? sideEffects = null) =>
-        Envelope(exitCode, code, error, null, sideEffects);
+        Envelope(new ServeEnvelope(exitCode, code, error, null, sideEffects));
 
     internal static string Usage(string error) => Failure(2, "usage", error);
 
@@ -197,27 +201,27 @@ internal static class ServeProtocol
             : Failure(1, "operation_failed", error, invocation.SideEffects);
     }
 
-    private static string Envelope(int exitCode, string? code, string? error, string? output, IReadOnlyDictionary<string, object?>? sideEffects)
+    private static string Envelope(ServeEnvelope envelope)
     {
-        var node = new JsonObject { ["exitCode"] = exitCode };
-        if (code is not null)
+        var node = new JsonObject { ["exitCode"] = envelope.ExitCode };
+        if (envelope.Code is not null)
         {
-            node["code"] = code;
+            node["code"] = envelope.Code;
         }
 
-        if (error is not null)
+        if (envelope.Error is not null)
         {
-            node["error"] = error;
+            node["error"] = envelope.Error;
         }
 
-        if (output is not null)
+        if (envelope.Output is not null)
         {
-            node["output"] = output;
+            node["output"] = envelope.Output;
         }
 
-        if (sideEffects is { Count: > 0 })
+        if (envelope.SideEffects is { Count: > 0 })
         {
-            node["sideEffects"] = AgentOutputProjector.Project(sideEffects, null, includeFullValues: true);
+            node["sideEffects"] = AgentOutputProjector.Project(envelope.SideEffects, null, includeFullValues: true);
         }
 
         return node.ToJsonString();

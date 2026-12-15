@@ -20,15 +20,16 @@ public sealed class AgentSurfaceCliServeOptions
 
     /// <summary>
     /// Gets or sets how long the host waits for the next request before it stops with exit code 0. The countdown is
-    /// suspended while a call runs. Must be positive; defaults to five minutes.
+    /// suspended while a call runs. Must be positive and no longer than about 49 days; defaults to five minutes.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive or is longer than the supported maximum.</exception>
     public TimeSpan IdleTimeout
     {
         get => _idleTimeout;
         set
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromMilliseconds(uint.MaxValue - 1));
             _idleTimeout = value;
         }
     }

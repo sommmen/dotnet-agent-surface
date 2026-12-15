@@ -363,6 +363,8 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
         private readonly StringWriter _error = new();
         private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
         private readonly SemaphoreSlim _write = new(1, 1);
+        private readonly List<string> _lines = [];
+        private readonly List<string> _nonJsonRpcLines = [];
         private int _nextId;
 
         private McpSession(
@@ -405,9 +407,9 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
             _reader = Task.Run(ReadAsync);
         }
 
-        internal List<string> Lines { get; } = [];
+        internal string[] Lines { get { lock (_lines) { return [.. _lines]; } } }
 
-        internal List<string> NonJsonRpcLines { get; } = [];
+        internal string[] NonJsonRpcLines { get { lock (_lines) { return [.. _nonJsonRpcLines]; } } }
 
         internal string Error => _error.ToString();
 
@@ -451,7 +453,12 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
 
         internal Task CompleteInputAsync() => _toServer.Writer.CompleteAsync().AsTask();
 
-        internal Task<int> ExitCodeAsync() => _server.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        internal async Task<int> ExitCodeAsync()
+        {
+            var exitCode = await _server.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            await _reader.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            return exitCode;
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -515,9 +522,9 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
             using var reader = new StreamReader(_fromServer.Reader.AsStream(), new UTF8Encoding(false));
             while (await reader.ReadLineAsync() is { } line)
             {
-                lock (Lines)
+                lock (_lines)
                 {
-                    Lines.Add(line);
+                    _lines.Add(line);
                 }
 
                 try
@@ -526,9 +533,9 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
                     var root = document.RootElement.Clone();
                     if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("jsonrpc", out var version) || version.GetString() != "2.0")
                     {
-                        lock (Lines)
+                        lock (_lines)
                         {
-                            NonJsonRpcLines.Add(line);
+                            _nonJsonRpcLines.Add(line);
                         }
 
                         continue;
@@ -541,9 +548,9 @@ public sealed class AgentSurfaceCliHostServeMcpTests : IDisposable
                 }
                 catch (JsonException)
                 {
-                    lock (Lines)
+                    lock (_lines)
                     {
-                        NonJsonRpcLines.Add(line);
+                        _nonJsonRpcLines.Add(line);
                     }
                 }
             }

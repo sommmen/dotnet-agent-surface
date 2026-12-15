@@ -85,10 +85,10 @@ public static partial class AgentSurfaceCliHost
         var parameters = request.Params;
         var name = parameters?.Name ?? string.Empty;
         var arguments = parameters?.Arguments is null ? null : new Dictionary<string, JsonElement>(parameters.Arguments);
-        var confirmation = McpOperationServer.GetConfirmation(parameters?.Meta);
         var principal = request.JsonRpcRequest.Context?.User;
         try
         {
+            var confirmation = McpOperationServer.GetConfirmation(parameters?.Meta);
             return await session.RunAsync(
                 AgentSurface.Mcp,
                 request.JsonRpcRequest.Id.ToString(),

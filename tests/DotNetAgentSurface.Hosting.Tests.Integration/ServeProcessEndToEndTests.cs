@@ -19,8 +19,8 @@ public sealed class ServeProcessEndToEndTests(ServeProcessEndToEndTests.Fixture 
         var first = Output(await server.JsonAsync("""{"operation":"scope-id"}"""));
         var second = Output(await server.JsonAsync("""{"operation":"scope-id"}"""));
         Assert.NotEqual(first, second);
-        Assert.Equal(1, server.Error.Split("graph-built").Length - 1);
         await server.ExitJsonAsync();
+        Assert.Equal(1, server.Error.Split("graph-built").Length - 1);
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class ServeProcessEndToEndTests(ServeProcessEndToEndTests.Fixture 
             var stale = await server.JsonAsync("""{"operation":"ping"}""");
             Assert.Equal("stale_build", stale.GetProperty("code").GetString());
             Assert.Contains("Prepare a new snapshot and restart", stale.GetProperty("error").GetString());
-            Assert.Equal(1, server.Error.Split("ping-executed").Length - 1);
             await server.ExitJsonAsync();
+            Assert.Equal(1, server.Error.Split("ping-executed").Length - 1);
         }
         await using (var fresh = ProcessSession.Start(await fixture.PrepareAsync(entry), "serve", "--protocol", "jsonl"))
         {

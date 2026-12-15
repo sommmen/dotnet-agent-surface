@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DotNetAgentSurface.Hosting;
 
 /// <summary>
@@ -11,7 +13,7 @@ internal sealed class ServeIdleLifetime : IDisposable
     private readonly object _gate = new();
     private readonly Timer _timer;
     private int _active;
-    private long _generation;
+    private long _dueAt;
     private bool _disposed;
 
     internal ServeIdleLifetime(TimeSpan timeout, Action onIdle)
@@ -36,7 +38,6 @@ internal sealed class ServeIdleLifetime : IDisposable
         lock (_gate)
         {
             _active++;
-            _generation++;
             _timer.Change(Timeout.Infinite, Timeout.Infinite);
         }
     }
@@ -55,7 +56,6 @@ internal sealed class ServeIdleLifetime : IDisposable
         lock (_gate)
         {
             _disposed = true;
-            _generation++;
         }
 
         _timer.Dispose();
@@ -67,21 +67,27 @@ internal sealed class ServeIdleLifetime : IDisposable
         {
             return;
         }
-
-        _generation++;
         if (_active == 0)
         {
+            _dueAt = Stopwatch.GetTimestamp() + (long)(_timeout.TotalSeconds * Stopwatch.Frequency);
             _timer.Change(_timeout, Timeout.InfiniteTimeSpan);
         }
     }
 
     private void Expired()
     {
-        var generation = Volatile.Read(ref _generation);
         lock (_gate)
         {
-            if (_disposed || _active > 0 || generation != _generation || IsIdle)
+            if (_disposed || _active > 0 || IsIdle)
             {
+                return;
+            }
+
+            var remaining = _dueAt - Stopwatch.GetTimestamp();
+            if (remaining > 0)
+            {
+                // Either a stale callback from a superseded countdown, or a timer that fired marginally early.
+                _timer.Change(TimeSpan.FromSeconds((double)remaining / Stopwatch.Frequency), Timeout.InfiniteTimeSpan);
                 return;
             }
 

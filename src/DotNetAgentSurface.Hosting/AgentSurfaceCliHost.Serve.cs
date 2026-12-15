@@ -37,79 +37,35 @@ public static partial class AgentSurfaceCliHost
             throw new ArgumentOutOfRangeException(nameof(serveOptions), serveOptions.Protocol, "Unknown serve protocol.");
         }
 
-        var mcp = serveOptions.Protocol == AgentSurfaceCliServeProtocol.McpStdio;
         var originalOut = Console.Out;
-        var output = serveOptions.Output ?? options.Output ?? originalOut;
         var error = options.Error ?? Console.Error;
-        var input = mcp ? null : serveOptions.Input ?? new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-        var mcpInput = mcp ? serveOptions.InputStream ?? Console.OpenStandardInput() : null;
-        var mcpOutput = mcp ? serveOptions.OutputStream ?? Console.OpenStandardOutput() : null;
-
-        ServeSnapshot? snapshot = null;
-        if (serveOptions.RequireSnapshot)
+        var gate = GateServeSnapshot(serveOptions, error);
+        if (!gate.Ok)
         {
-            var entryFileName = serveOptions.EntryFileNameOverride ?? Path.GetFileName(System.Reflection.Assembly.GetEntryAssembly()?.Location ?? string.Empty);
-            var gate = ServeSnapshot.Gate(serveOptions.SnapshotDirectoryOverride ?? AppContext.BaseDirectory, entryFileName);
-            if (!gate.Ok)
-            {
-                Write(error, gate.Message!);
-                return 2;
-            }
-
-            snapshot = gate.Snapshot;
+            return 2;
         }
 
-        LazyServiceProvider? lazy = null;
+        var launch = new ServeLaunch
+        {
+            Args = args ?? [],
+            Catalog = catalog,
+            Services = services,
+            Options = options,
+            ServeOptions = serveOptions,
+            Snapshot = gate.Snapshot,
+            Output = serveOptions.Output ?? options.Output ?? originalOut,
+            Error = error,
+        };
+
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        ConsoleCancelEventHandler? onCancel = null;
-        if (options.HandleCancelKeyPress)
-        {
-            onCancel = (_, eventArgs) =>
-            {
-                eventArgs.Cancel = true;
-                cancellation.Cancel();
-            };
-            Console.CancelKeyPress += onCancel;
-        }
-
-        int exitCode;
+        var onCancel = HookCancelKeyPress(options, cancellation);
         Console.SetOut(Console.Error);
         try
         {
+            int exitCode;
             try
             {
-                var prepared = Prepare(args ?? [], options, resident: true);
-                if (prepared.Refusal is not null)
-                {
-                    Write(error, prepared.Refusal);
-                    return 1;
-                }
-
-                var context = prepared.Context!;
-                RejectStartupCredential(context.Args, options);
-                options.OnFlagsParsed?.Invoke(context);
-                var fullCatalog = catalog(context) ?? throw new InvalidOperationException("The catalog factory returned null.");
-                lazy = new LazyServiceProvider(() => services(context));
-                var invoker = CreateInvoker(lazy, options);
-                var session = new ServeSession(context, options, lazy, invoker, snapshot);
-                exitCode = mcp
-                    ? await ServeMcpAsync(fullCatalog.ForSurface(AgentSurface.Mcp), invoker, session, mcpInput!, mcpOutput!, error, serveOptions.IdleTimeout, cancellation.Token).ConfigureAwait(false)
-                    : await ServeJsonLinesAsync(fullCatalog.ForSurface(AgentSurface.Cli), session, invoker, options.Renderer ?? new ToonAgentOutputRenderer(), input!, output, error, serveOptions.IdleTimeout, cancellation.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                Write(error, "Operation was cancelled.");
-                exitCode = 130;
-            }
-            catch (AgentSurfaceConfigurationException exception)
-            {
-                Write(error, exception.Message);
-                exitCode = 2;
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                Write(error, exception.Message);
-                exitCode = 1;
+                exitCode = await RunServeAsync(launch, cancellation.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -119,28 +75,12 @@ public static partial class AgentSurfaceCliHost
                 }
             }
 
-            if (options.DisposeServices && lazy is not null)
-            {
-                try
-                {
-                    await lazy.DisposeCreatedAsync().ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException)
-                {
-                    Write(error, $"Failed to dispose services: {exception.Message}");
-                    if (exitCode == 0)
-                    {
-                        exitCode = 1;
-                    }
-                }
-            }
+            return await DisposeServeServicesAsync(launch, exitCode).ConfigureAwait(false);
         }
         finally
         {
             Console.SetOut(originalOut);
         }
-
-        return exitCode;
     }
 
     /// <summary>
@@ -199,79 +139,184 @@ public static partial class AgentSurfaceCliHost
         }
     }
 
-    private static async Task<int> ServeJsonLinesAsync(
-        OperationCatalog catalog,
-        ServeSession session,
-        OperationInvoker invoker,
-        IAgentOutputRenderer renderer,
-        TextReader input,
-        TextWriter output,
-        TextWriter error,
-        TimeSpan idleTimeout,
-        CancellationToken cancellationToken)
+    private static ServeSnapshotGate GateServeSnapshot(AgentSurfaceCliServeOptions serveOptions, TextWriter error)
+    {
+        if (!serveOptions.RequireSnapshot)
+        {
+            return new ServeSnapshotGate(true, null, null);
+        }
+
+        var entryFileName = serveOptions.EntryFileNameOverride ?? Path.GetFileName(System.Reflection.Assembly.GetEntryAssembly()?.Location ?? string.Empty);
+        var gate = ServeSnapshot.Gate(serveOptions.SnapshotDirectoryOverride ?? AppContext.BaseDirectory, entryFileName);
+        if (!gate.Ok)
+        {
+            Write(error, gate.Message!);
+        }
+
+        return gate;
+    }
+
+    private static ConsoleCancelEventHandler? HookCancelKeyPress(AgentSurfaceCliHostOptions options, CancellationTokenSource cancellation)
+    {
+        if (!options.HandleCancelKeyPress)
+        {
+            return null;
+        }
+
+        ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            cancellation.Cancel();
+        };
+        Console.CancelKeyPress += onCancel;
+        return onCancel;
+    }
+
+    private static async Task<int> RunServeAsync(ServeLaunch launch, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await StartServeAsync(launch, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Write(launch.Error, "Operation was cancelled.");
+            return 130;
+        }
+        catch (AgentSurfaceConfigurationException exception)
+        {
+            Write(launch.Error, exception.Message);
+            return 2;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Write(launch.Error, exception.Message);
+            return 1;
+        }
+    }
+
+    private static async Task<int> StartServeAsync(ServeLaunch launch, CancellationToken cancellationToken)
+    {
+        var options = launch.Options;
+        var prepared = Prepare(launch.Args, options, resident: true);
+        if (prepared.Refusal is not null)
+        {
+            Write(launch.Error, prepared.Refusal);
+            return 1;
+        }
+
+        var context = prepared.Context!;
+        RejectStartupCredential(context.Args, options);
+        options.OnFlagsParsed?.Invoke(context);
+        var fullCatalog = launch.Catalog(context) ?? throw new InvalidOperationException("The catalog factory returned null.");
+        var lazy = new LazyServiceProvider(() => launch.Services(context));
+        launch.Lazy = lazy;
+        var invoker = CreateInvoker(lazy, options);
+        var serveOptions = launch.ServeOptions;
+        var mcp = serveOptions.Protocol == AgentSurfaceCliServeProtocol.McpStdio;
+        var runtime = new ServeRuntime
+        {
+            Catalog = fullCatalog.ForSurface(mcp ? AgentSurface.Mcp : AgentSurface.Cli),
+            Session = new ServeSession(context, options, lazy, invoker, launch.Snapshot),
+            Invoker = invoker,
+            Renderer = options.Renderer ?? new ToonAgentOutputRenderer(),
+            Error = launch.Error,
+            IdleTimeout = serveOptions.IdleTimeout,
+        };
+
+        return mcp
+            ? await ServeMcpAsync(runtime, serveOptions.InputStream ?? Console.OpenStandardInput(), serveOptions.OutputStream ?? Console.OpenStandardOutput(), cancellationToken).ConfigureAwait(false)
+            : await ServeJsonLinesAsync(runtime, serveOptions.Input ?? new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)), launch.Output, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<int> DisposeServeServicesAsync(ServeLaunch launch, int exitCode)
+    {
+        if (!launch.Options.DisposeServices || launch.Lazy is null)
+        {
+            return exitCode;
+        }
+
+        try
+        {
+            await launch.Lazy.DisposeCreatedAsync().ConfigureAwait(false);
+            return exitCode;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Write(launch.Error, $"Failed to dispose services: {exception.Message}");
+            return exitCode == 0 ? 1 : exitCode;
+        }
+    }
+
+    private static async Task<int> ServeJsonLinesAsync(ServeRuntime runtime, TextReader input, TextWriter output, CancellationToken cancellationToken)
     {
         using var reader = new ServeLineReader(input);
         while (true)
         {
-            ServeLineReader.Item item;
-            using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                idle.CancelAfter(idleTimeout);
-                try
-                {
-                    item = await reader.ReadAsync(idle.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    Write(error, $"Idle for {idleTimeout}; stopping.");
-                    return 0;
-                }
-                catch (System.Threading.Channels.ChannelClosedException)
-                {
-                    return 0;
-                }
-            }
-
-            if (item.IsOversize)
-            {
-                Respond(output, ServeProtocol.Usage($"The request is longer than {ServeLineReader.MaxLineLength} characters."));
-                continue;
-            }
-
-            if (item.Line is null)
+            var read = await ReadServeItemAsync(reader, runtime, cancellationToken).ConfigureAwait(false);
+            if (read is not { } item || (item.Line is null && !item.IsOversize))
             {
                 return 0;
             }
 
-            if (string.IsNullOrWhiteSpace(item.Line))
+            var exitCode = await ProcessServeItemAsync(item, runtime, output, cancellationToken).ConfigureAwait(false);
+            if (exitCode is { } code)
             {
-                continue;
+                return code;
             }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                Write(error, "Operation was cancelled.");
-                return 130;
-            }
-
-            var response = await HandleLineAsync(item.Line, catalog, session, invoker, renderer, cancellationToken).ConfigureAwait(false);
-            if (response is null)
-            {
-                Respond(output, """{"exitCode":0,"output":"bye"}""");
-                return 0;
-            }
-
-            Respond(output, response);
         }
     }
 
-    private static async Task<string?> HandleLineAsync(
-        string line,
-        OperationCatalog catalog,
-        ServeSession session,
-        OperationInvoker invoker,
-        IAgentOutputRenderer renderer,
-        CancellationToken cancellationToken)
+    private static async Task<ServeLineReader.Item?> ReadServeItemAsync(ServeLineReader reader, ServeRuntime runtime, CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(runtime.IdleTimeout);
+        try
+        {
+            return await reader.ReadAsync(idle.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Write(runtime.Error, $"Idle for {runtime.IdleTimeout}; stopping.");
+            return null;
+        }
+        catch (System.Threading.Channels.ChannelClosedException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<int?> ProcessServeItemAsync(ServeLineReader.Item item, ServeRuntime runtime, TextWriter output, CancellationToken cancellationToken)
+    {
+        if (item.IsOversize)
+        {
+            Respond(output, ServeProtocol.Usage($"The request is longer than {ServeLineReader.MaxLineLength} characters."));
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Line))
+        {
+            return null;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            Write(runtime.Error, "Operation was cancelled.");
+            return 130;
+        }
+
+        var response = await HandleLineAsync(item.Line, runtime, cancellationToken).ConfigureAwait(false);
+        if (response is null)
+        {
+            Respond(output, """{"exitCode":0,"output":"bye"}""");
+            return 0;
+        }
+
+        Respond(output, response);
+        return null;
+    }
+
+    private static async Task<string?> HandleLineAsync(string line, ServeRuntime runtime, CancellationToken cancellationToken)
     {
         try
         {
@@ -281,17 +326,17 @@ public static partial class AgentSurfaceCliHost
                 return null;
             }
 
-            var operation = ServeProtocol.Resolve(catalog, request.Operation!);
+            var operation = ServeProtocol.Resolve(runtime.Catalog, request.Operation!);
             ServeProtocol.ValidateInputs(operation, request.Inputs);
             var confirmation = ServeProtocol.Confirmation(request);
-            return await session.RunAsync(
+            return await runtime.Session.RunAsync(
                 AgentSurface.Cli,
                 Guid.NewGuid().ToString("N"),
                 request.Credential,
                 async (invocationContext, token) =>
                 {
-                    var invocation = await invoker.InvokeAsync(operation, request.Inputs, token, confirmation, invocationContext).ConfigureAwait(false);
-                    return ServeProtocol.Render(operation, request, invocation, renderer);
+                    var invocation = await runtime.Invoker.InvokeAsync(operation, request.Inputs, token, confirmation, invocationContext).ConfigureAwait(false);
+                    return ServeProtocol.Render(operation, request, invocation, runtime.Renderer);
                 },
                 cancellationToken).ConfigureAwait(false);
         }
@@ -311,6 +356,42 @@ public static partial class AgentSurfaceCliHost
         {
             return ServeProtocol.Failure(1, "operation_failed", exception.Message);
         }
+    }
+
+    private sealed class ServeLaunch
+    {
+        internal required string[] Args { get; init; }
+
+        internal required Func<AgentSurfaceCliContext, OperationCatalog> Catalog { get; init; }
+
+        internal required Func<AgentSurfaceCliContext, IServiceProvider> Services { get; init; }
+
+        internal required AgentSurfaceCliHostOptions Options { get; init; }
+
+        internal required AgentSurfaceCliServeOptions ServeOptions { get; init; }
+
+        internal required ServeSnapshot? Snapshot { get; init; }
+
+        internal required TextWriter Output { get; init; }
+
+        internal required TextWriter Error { get; init; }
+
+        internal LazyServiceProvider? Lazy { get; set; }
+    }
+
+    private sealed class ServeRuntime
+    {
+        internal required OperationCatalog Catalog { get; init; }
+
+        internal required ServeSession Session { get; init; }
+
+        internal required OperationInvoker Invoker { get; init; }
+
+        internal required IAgentOutputRenderer Renderer { get; init; }
+
+        internal required TextWriter Error { get; init; }
+
+        internal required TimeSpan IdleTimeout { get; init; }
     }
 
     private static void Respond(TextWriter output, string response)

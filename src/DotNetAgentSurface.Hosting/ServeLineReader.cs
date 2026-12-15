@@ -33,44 +33,27 @@ internal sealed class ServeLineReader : IDisposable
     private void Pump(TextReader input)
     {
         var buffer = new char[4096];
-        var line = new StringBuilder();
-        var oversize = false;
+        var line = new LineBuffer();
         try
         {
-            while (true)
+            int read;
+            while ((read = ReadChunk(input, buffer)) > 0)
             {
-                var read = ReadChunk(input, buffer);
-                if (read == 0)
-                {
-                    if (oversize || line.Length > 0)
-                    {
-                        Emit(oversize ? new Item(null, true) : new Item(line.ToString(), false));
-                    }
-
-                    Emit(new Item(null, false));
-                    return;
-                }
-
                 for (var index = 0; index < read; index++)
                 {
-                    var character = buffer[index];
-                    if (character == '\n')
+                    if (line.Append(buffer[index]) is { } completed)
                     {
-                        Emit(oversize ? new Item(null, true) : new Item(line.ToString().TrimEnd('\r'), false));
-                        line.Clear();
-                        oversize = false;
-                    }
-                    else if (!oversize)
-                    {
-                        line.Append(character);
-                        if (line.Length > MaxLineLength)
-                        {
-                            oversize = true;
-                            line.Clear();
-                        }
+                        Emit(completed);
                     }
                 }
             }
+
+            if (line.Flush() is { } last)
+            {
+                Emit(last);
+            }
+
+            Emit(new Item(null, false));
         }
         catch (Exception exception) when (exception is ChannelClosedException or OperationCanceledException)
         {
@@ -78,6 +61,45 @@ internal sealed class ServeLineReader : IDisposable
         finally
         {
             _channel.Writer.TryComplete();
+        }
+    }
+
+    private sealed class LineBuffer
+    {
+        private readonly StringBuilder _line = new();
+        private bool _oversize;
+
+        internal Item? Append(char character)
+        {
+            if (character == '\n')
+            {
+                var item = _oversize ? new Item(null, true) : new Item(_line.ToString().TrimEnd('\r'), false);
+                _line.Clear();
+                _oversize = false;
+                return item;
+            }
+
+            if (!_oversize)
+            {
+                _line.Append(character);
+                if (_line.Length > MaxLineLength)
+                {
+                    _oversize = true;
+                    _line.Clear();
+                }
+            }
+
+            return null;
+        }
+
+        internal Item? Flush()
+        {
+            if (_oversize)
+            {
+                return new Item(null, true);
+            }
+
+            return _line.Length > 0 ? new Item(_line.ToString(), false) : null;
         }
     }
 

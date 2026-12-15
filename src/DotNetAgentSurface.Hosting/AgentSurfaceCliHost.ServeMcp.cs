@@ -12,19 +12,12 @@ public static partial class AgentSurfaceCliHost
     /// <summary>The MCP request metadata key carrying the per-call credential, a string that is never an operation input.</summary>
     internal const string McpCredentialMetadataKey = "io.dotnetagentsurface/credential";
 
-    private static async Task<int> ServeMcpAsync(
-        OperationCatalog catalog,
-        OperationInvoker invoker,
-        ServeSession session,
-        Stream input,
-        Stream output,
-        TextWriter error,
-        TimeSpan idleTimeout,
-        CancellationToken cancellationToken)
+    private static async Task<int> ServeMcpAsync(ServeRuntime runtime, Stream input, Stream output, CancellationToken cancellationToken)
     {
-        var adapter = new McpOperationAdapter(catalog, invoker);
+        var adapter = new McpOperationAdapter(runtime.Catalog, runtime.Invoker);
+        var session = runtime.Session;
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var idle = new ServeIdleLifetime(idleTimeout, () => shutdown.Cancel());
+        using var idle = new ServeIdleLifetime(runtime.IdleTimeout, () => shutdown.Cancel());
 
         // Handlers only, no ToolCollection: SDK tool primitives are matched by exact name first and would bypass the guarded call.
         var options = new McpServerOptions
@@ -69,7 +62,7 @@ public static partial class AgentSurfaceCliHost
 
         if (idle.IsIdle && !cancellationToken.IsCancellationRequested)
         {
-            Write(error, $"Idle for {idleTimeout}; stopping.");
+            Write(runtime.Error, $"Idle for {runtime.IdleTimeout}; stopping.");
         }
 
         cancellationToken.ThrowIfCancellationRequested();

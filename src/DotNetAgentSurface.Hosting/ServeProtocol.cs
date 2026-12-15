@@ -21,62 +21,73 @@ internal static class ServeProtocol
 
     internal static ServeRequest Parse(string line)
     {
-        JsonDocument document;
+        using var document = ParseDocument(line);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new AgentSurfaceConfigurationException("The request must be a JSON object.");
+        }
+
+        RejectUnknownFields(root);
+        var command = ReadString(root, "command");
+        if (command is not null)
+        {
+            return command.Equals("exit", StringComparison.OrdinalIgnoreCase)
+                ? new ServeRequest("exit", null, [], false, false, false, null)
+                : throw new AgentSurfaceConfigurationException($"Unknown command '{command}'. The only command is 'exit'.");
+        }
+
+        var operation = ReadString(root, "operation");
+        if (string.IsNullOrWhiteSpace(operation))
+        {
+            throw new AgentSurfaceConfigurationException("The request needs an \"operation\" or a {\"command\":\"exit\"}.");
+        }
+
+        return new ServeRequest(null, operation, ReadInputs(root), ReadBoolean(root, "confirm"), ReadBoolean(root, "yes"), ReadBoolean(root, "full"), ReadString(root, "credential"));
+    }
+
+    private static JsonDocument ParseDocument(string line)
+    {
         try
         {
-            document = JsonDocument.Parse(line);
+            return JsonDocument.Parse(line);
         }
         catch (JsonException)
         {
             throw new AgentSurfaceConfigurationException("The request is not valid JSON. Send one JSON object per line.");
         }
+    }
 
-        using (document)
+    private static void RejectUnknownFields(JsonElement root)
+    {
+        foreach (var property in root.EnumerateObject())
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            if (!RequestFields.Contains(property.Name))
             {
-                throw new AgentSurfaceConfigurationException("The request must be a JSON object.");
+                throw new AgentSurfaceConfigurationException($"Unknown request field '{property.Name}'. Fields: operation, inputs, confirm, yes, full, credential, command.");
             }
-
-            foreach (var property in root.EnumerateObject())
-            {
-                if (!RequestFields.Contains(property.Name))
-                {
-                    throw new AgentSurfaceConfigurationException($"Unknown request field '{property.Name}'. Fields: operation, inputs, confirm, yes, full, credential, command.");
-                }
-            }
-
-            var command = ReadString(root, "command");
-            if (command is not null)
-            {
-                return command.Equals("exit", StringComparison.OrdinalIgnoreCase)
-                    ? new ServeRequest("exit", null, [], false, false, false, null)
-                    : throw new AgentSurfaceConfigurationException($"Unknown command '{command}'. The only command is 'exit'.");
-            }
-
-            var operation = ReadString(root, "operation");
-            if (string.IsNullOrWhiteSpace(operation))
-            {
-                throw new AgentSurfaceConfigurationException("The request needs an \"operation\" or a {\"command\":\"exit\"}.");
-            }
-
-            var inputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-            if (root.TryGetProperty("inputs", out var inputsElement) && inputsElement.ValueKind != JsonValueKind.Null)
-            {
-                if (inputsElement.ValueKind != JsonValueKind.Object)
-                {
-                    throw new AgentSurfaceConfigurationException("\"inputs\" must be a JSON object.");
-                }
-
-                foreach (var property in inputsElement.EnumerateObject())
-                {
-                    inputs[property.Name] = property.Value.Clone();
-                }
-            }
-
-            return new ServeRequest(null, operation, inputs, ReadBoolean(root, "confirm"), ReadBoolean(root, "yes"), ReadBoolean(root, "full"), ReadString(root, "credential"));
         }
+    }
+
+    private static Dictionary<string, JsonElement> ReadInputs(JsonElement root)
+    {
+        var inputs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        if (!root.TryGetProperty("inputs", out var inputsElement) || inputsElement.ValueKind == JsonValueKind.Null)
+        {
+            return inputs;
+        }
+
+        if (inputsElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new AgentSurfaceConfigurationException("\"inputs\" must be a JSON object.");
+        }
+
+        foreach (var property in inputsElement.EnumerateObject())
+        {
+            inputs[property.Name] = property.Value.Clone();
+        }
+
+        return inputs;
     }
 
     internal static OperationDescriptor Resolve(OperationCatalog catalog, string requested)
@@ -146,14 +157,7 @@ internal static class ServeProtocol
     {
         if (!invocation.Succeeded)
         {
-            var error = invocation.ErrorIsVerbatim && !string.IsNullOrWhiteSpace(invocation.Error)
-                ? invocation.Error!
-                : FormatError(invocation.IsConfirmationRequired ? $"{invocation.Error} {ConfirmationHint(operation, request)}" : invocation.Error);
-            return invocation.IsCancelled
-                ? Failure(130, "cancelled", error, invocation.SideEffects)
-                : invocation.IsUsageError
-                    ? Failure(2, "usage", error, invocation.SideEffects)
-                    : Failure(1, "operation_failed", error, invocation.SideEffects);
+            return RenderFailure(operation, request, invocation);
         }
 
         if (operation.IsIdempotent && invocation.Value is OperationNoOp noOp)
@@ -168,17 +172,29 @@ internal static class ServeProtocol
                 : Success(text, invocation.SideEffects);
         }
 
-        JsonNode? projection;
         try
         {
-            projection = AgentOutputProjector.Project(invocation.Value, null, request.Full);
+            return Success(renderer.Render(AgentOutputProjector.Project(invocation.Value, null, request.Full)), invocation.SideEffects);
         }
         catch (CommandLineUsageException exception)
         {
             return Usage(exception.Message);
         }
+    }
 
-        return Success(renderer.Render(projection), invocation.SideEffects);
+    private static string RenderFailure(OperationDescriptor operation, ServeRequest request, OperationInvocationResult invocation)
+    {
+        var error = invocation.ErrorIsVerbatim && !string.IsNullOrWhiteSpace(invocation.Error)
+            ? invocation.Error!
+            : FormatError(invocation.IsConfirmationRequired ? $"{invocation.Error} {ConfirmationHint(operation, request)}" : invocation.Error);
+        if (invocation.IsCancelled)
+        {
+            return Failure(130, "cancelled", error, invocation.SideEffects);
+        }
+
+        return invocation.IsUsageError
+            ? Failure(2, "usage", error, invocation.SideEffects)
+            : Failure(1, "operation_failed", error, invocation.SideEffects);
     }
 
     private static string Envelope(int exitCode, string? code, string? error, string? output, IReadOnlyDictionary<string, object?>? sideEffects)

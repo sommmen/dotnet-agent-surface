@@ -61,6 +61,8 @@ internal sealed class ServeIdleLifetime : IDisposable
         _timer.Dispose();
     }
 
+    private bool Stopped => _disposed || IsIdle;
+
     private void Restart()
     {
         if (_disposed)
@@ -78,7 +80,7 @@ internal sealed class ServeIdleLifetime : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || _active > 0 || IsIdle)
+            if (Stopped || _active > 0)
             {
                 return;
             }

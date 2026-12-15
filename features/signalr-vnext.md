@@ -193,9 +193,10 @@ registration; the operation's inputs are only the method arguments.
   closes it afterwards, so a method whose meaning depends on the connection (group
   subscribe and unsubscribe, cancel by request id, a subscription that outlives one
   call) cannot work from a one-shot CLI. Those need a long-running process that keeps
-  the connection open between calls, which must also never lock the application's
-  build output; that mode is tracked in
-  [#177](https://github.com/sommmen/dotnet-agent-surface/issues/177) and described in
-  [docs/cli-usage.md](../docs/cli-usage.md#one-process-for-many-calls).
+  the connection open between calls. The resident `serve` mode described in
+  [docs/cli-usage.md](../docs/cli-usage.md#one-process-for-many-calls) runs from a
+  snapshot so it never locks the build output, but it still opens one connection per
+  call; session-bound connection reuse remains tracked in
+  [#191](https://github.com/sommmen/dotnet-agent-surface/issues/191).
 
 

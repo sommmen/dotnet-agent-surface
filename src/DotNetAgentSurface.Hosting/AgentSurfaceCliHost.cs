@@ -79,7 +79,7 @@ public sealed class AgentSurfaceCliHostOptions
 /// Hosts an <see cref="OperationCatalog"/> as a command-line program for an application that owns its own
 /// composition root: lazy services, protected standard output, TOON by default and built-in skill generation.
 /// </summary>
-public static class AgentSurfaceCliHost
+public static partial class AgentSurfaceCliHost
 {
     /// <summary>
     /// Runs one command line and returns the process exit code. <paramref name="services"/> is invoked at most once,
@@ -253,10 +253,10 @@ public static class AgentSurfaceCliHost
 
     private sealed record Prepared(AgentSurfaceCliContext? Context, string? Refusal);
 
-    private static Prepared Prepare(string[] args, AgentSurfaceCliHostOptions options)
+    private static Prepared Prepare(string[] args, AgentSurfaceCliHostOptions options, bool resident = false)
     {
         var (remaining, flags) = ExtractFlags(args, options.Flags);
-        var catalogOnly = IsCatalogOnly(remaining, options.CatalogOnlyCommands, GlobalOptions(options));
+        var catalogOnly = !resident && IsCatalogOnly(remaining, options.CatalogOnlyCommands, GlobalOptions(options));
         var environment = System.Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
             ?? System.Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
             ?? options.Environment?.DefaultEnvironment
@@ -378,23 +378,14 @@ public static class AgentSurfaceCliHost
 
         var baseCredential = options.Credential is { } credential
             ? OperationCommandLineAdapter.ReadConfigurationValues(args, globalOptions).GetValueOrDefault(CredentialKey)
-                ?? (credential.EnvironmentVariable is null ? null : System.Environment.GetEnvironmentVariable(credential.EnvironmentVariable))
+                ?? ReadCredentialEnvironment(credential)
             : null;
         if (!string.IsNullOrEmpty(baseCredential) && options.Credential?.Accessor is { } accessor)
         {
             accessor.Credential = baseCredential;
         }
 
-        var invokerOptions = new OperationInvokerOptions();
-        if (options.ResolveFiltersFromServices)
-        {
-            invokerOptions.Filters.Add(new ServiceFilters(services));
-        }
-
-        var invoker = new OperationInvoker(
-            services,
-            policies: [new DangerousOperationConfirmationPolicy(), .. options.Policies],
-            options: invokerOptions);
+        var invoker = CreateInvoker(services, options);
         var adapter = new OperationCommandLineAdapter(
             catalog,
             invoker,
@@ -420,6 +411,23 @@ public static class AgentSurfaceCliHost
                     }
             });
         return await adapter.ExecuteAsync(args, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static string? ReadCredentialEnvironment(AgentSurfaceCliCredentialOptions credential) =>
+        credential.EnvironmentVariable is null ? null : System.Environment.GetEnvironmentVariable(credential.EnvironmentVariable);
+
+    private static OperationInvoker CreateInvoker(IServiceProvider services, AgentSurfaceCliHostOptions options)
+    {
+        var invokerOptions = new OperationInvokerOptions();
+        if (options.ResolveFiltersFromServices)
+        {
+            invokerOptions.Filters.Add(new ServiceFilters(services));
+        }
+
+        return new OperationInvoker(
+            services,
+            policies: [new DangerousOperationConfirmationPolicy(), .. options.Policies],
+            options: invokerOptions);
     }
 
     private static List<SkillGlobalOption> SkillGlobalOptionList(AgentSurfaceCliHostOptions options)
@@ -449,7 +457,7 @@ public static class AgentSurfaceCliHost
         // Not async on purpose: filters such as the CAP publisher set an AsyncLocal scope synchronously, and it must stay set in the invoker's execution context.
         public ValueTask OnInvokingAsync(OperationInvocationFilterContext context)
         {
-            var filters = services.GetService(typeof(IEnumerable<IOperationInvocationFilter>)) is IEnumerable<IOperationInvocationFilter> resolved
+            var filters = (context.InvocationContext.Services ?? services).GetService(typeof(IEnumerable<IOperationInvocationFilter>)) is IEnumerable<IOperationInvocationFilter> resolved
                 ? resolved.ToArray()
                 : [];
             context.Items[ItemsKey] = filters;

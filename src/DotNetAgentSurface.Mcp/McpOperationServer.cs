@@ -68,7 +68,11 @@ public sealed class McpOperationServer
     /// <summary>The MCP request metadata key carrying host-level operation approval.</summary>
     public const string ConfirmationMetadataKey = "io.dotnetagentsurface/confirmation";
 
-    internal static OperationConfirmation GetConfirmation(JsonObject? metadata)
+    /// <summary>
+    /// Reads the host-level approval carried under <see cref="ConfirmationMetadataKey"/> in a tool call's <c>_meta</c>. Absent or
+    /// empty metadata yields <see cref="OperationConfirmation.None"/>.
+    /// </summary>
+    public static OperationConfirmation GetConfirmation(JsonObject? metadata)
     {
         if (metadata?[ConfirmationMetadataKey] is not JsonObject confirmation)
         {

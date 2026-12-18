@@ -56,7 +56,7 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
     {
         var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-        await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        await ConnectionIdAsync(catalog, session);
 
         await session.DisposeAsync();
 
@@ -72,8 +72,8 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = reuse);
         IOperationSession? callSession = inSession ? session : null;
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", callSession);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", callSession);
+        var first = await ConnectionIdAsync(catalog, callSession);
+        var second = await ConnectionIdAsync(catalog, callSession);
 
         Assert.NotEqual(first.Result, second.Result);
         await WaitForAsync(() => _state.Disconnected == 2);
@@ -84,12 +84,12 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
     {
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var first = await ConnectionIdAsync(catalog, session);
 
         var dropped = await InvokeAsync(catalog, "signalr-recording-drop", session, null);
         Assert.False(dropped.Succeeded);
         await WaitForAsync(() => _state.Disconnected == 1);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var second = await ConnectionIdAsync(catalog, session);
 
         Assert.NotEqual(first.Result, second.Result);
         Assert.Equal(2, _state.Connected);
@@ -100,16 +100,14 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
     {
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var first = await ConnectionIdAsync(catalog, session);
         _state.Abort(first.Result!);
         await WaitForAsync(() => _state.Disconnected == 1);
 
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var second = await ConnectionIdAsync(catalog, session);
 
         Assert.NotEqual(first.Result, second.Result);
     }
-
-
 
     [Fact]
     public async Task A_changed_url_gets_a_new_connection_and_the_old_one_is_closed()
@@ -141,10 +139,10 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
-        var plain = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
-        var plainAgain = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var first = await ConnectionIdAsync(catalog, session, new CallInput(Credential: "token-one"));
+        var second = await ConnectionIdAsync(catalog, session, new CallInput(Credential: "token-one"));
+        var plain = await ConnectionIdAsync(catalog, session);
+        var plainAgain = await ConnectionIdAsync(catalog, session);
 
         Assert.NotEqual(first.Result, second.Result);
         Assert.Equal(plain.Result, plainAgain.Result);
@@ -162,10 +160,10 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
             hub.Options.ConfigureConnection = (connection, _) => connection.AccessTokenProvider = () => Task.FromResult<string?>("unused");
         });
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
-        var same = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
-        var changed = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-two"));
-        var withoutCredential = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var first = await ConnectionIdAsync(catalog, session, new CallInput(Credential: "token-one"));
+        var same = await ConnectionIdAsync(catalog, session, new CallInput(Credential: "token-one"));
+        var changed = await ConnectionIdAsync(catalog, session, new CallInput(Credential: "token-two"));
+        var withoutCredential = await ConnectionIdAsync(catalog, session);
 
         Assert.Equal(first.Result, same.Result);
         Assert.NotEqual(first.Result, changed.Result);
@@ -194,10 +192,10 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
     {
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var first = await ConnectionIdAsync(catalog, session);
 
         var result = await InvokeAsync(catalog, operation, session, null);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
+        var second = await ConnectionIdAsync(catalog, session);
 
         Assert.True(result.Succeeded == succeeds, result.Error);
         Assert.Equal(first.Result, second.Result);
@@ -221,6 +219,9 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
                 configure(hub);
             })
             .Build();
+
+    private Task<SignalRClientInvocationResult<string>> ConnectionIdAsync(OperationCatalog catalog, IOperationSession? session, CallInput? input = null) =>
+        CallAsync<string>(catalog, "signalr-recording-connection-id", session, input);
 
     private async Task<SignalRClientInvocationResult<T>> CallAsync<T>(
         OperationCatalog catalog,

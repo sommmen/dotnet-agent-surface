@@ -235,9 +235,16 @@ public static partial class AgentSurfaceCliHost
             IdleTimeout = serveOptions.IdleTimeout,
         };
 
-        return mcp
-            ? await ServeMcpAsync(runtime, serveOptions.InputStream ?? Console.OpenStandardInput(), serveOptions.OutputStream ?? Console.OpenStandardOutput(), cancellationToken).ConfigureAwait(false)
-            : await ServeJsonLinesAsync(runtime, serveOptions.Input ?? new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)), launch.Output, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return mcp
+                ? await ServeMcpAsync(runtime, serveOptions.InputStream ?? Console.OpenStandardInput(), serveOptions.OutputStream ?? Console.OpenStandardOutput(), cancellationToken).ConfigureAwait(false)
+                : await ServeJsonLinesAsync(runtime, serveOptions.Input ?? new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)), launch.Output, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await runtime.Session.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private static async Task<int> DisposeServeServicesAsync(ServeLaunch launch, int exitCode)

@@ -8,9 +8,57 @@ internal sealed class ServeSession(
     AgentSurfaceCliContext context,
     AgentSurfaceCliHostOptions options,
     IServiceProvider services,
-    ServeSnapshot? snapshot = null)
+    ServeSnapshot? snapshot = null) : IOperationSession, IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _stateGate = new();
+    private readonly Dictionary<object, IAsyncDisposable> _state = [];
+    private bool _disposed;
+
+    /// <summary>Returns the state stored under <paramref name="key"/> for this session, creating it on first use.</summary>
+    public T GetOrAdd<T>(object key, Func<T> factory)
+        where T : class, IAsyncDisposable
+    {
+        lock (_stateGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_state.TryGetValue(key, out var existing))
+            {
+                existing = factory();
+                _state[key] = existing;
+            }
+
+            return (T)existing;
+        }
+    }
+
+    /// <summary>Disposes the session state, newest first. A failure in one item does not stop the others from being disposed.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        IAsyncDisposable[] items;
+        lock (_stateGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            items = [.. _state.Values];
+            _state.Clear();
+        }
+
+        foreach (var item in items.Reverse())
+        {
+            try
+            {
+                await item.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+            }
+        }
+    }
 
     /// <summary>
     /// Runs <paramref name="run"/> as one guarded call: serialised by the call gate, refused when the build output changed, in its
@@ -51,6 +99,7 @@ internal sealed class ServeSession(
                 Surface = surface,
                 RequestId = requestId,
                 Services = scope.ServiceProvider,
+                Session = this,
             };
             return await run(invocation, cancellationToken).ConfigureAwait(false);
         }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using DotNetAgentSurface.Core;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -68,28 +69,38 @@ internal static class SignalRClientRunner
         object?[] arguments,
         SignalRClientMethodOptions options,
         IServiceProvider services,
+        OperationInvocationContext invocation,
         CancellationToken cancellationToken)
     {
         using var timeout = CreateTimeout(target, options);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         var url = target.ResolveUrl(services);
         var events = new CapturedEvents(options.MaxCapturedEvents);
-        var connection = Build(target, url, options, services, events);
+        Lease? lease = null;
         try
         {
-            await StartAsync(connection, target, cancellationToken, timeout, linked.Token).ConfigureAwait(false);
-            var result = await connection.InvokeCoreAsync<TResult>(method, arguments, linked.Token).ConfigureAwait(false);
+            lease = await OpenAsync(target, url, options, services, invocation, events, cancellationToken, timeout, linked.Token).ConfigureAwait(false);
+            var result = await lease.Connection.InvokeCoreAsync<TResult>(method, arguments, linked.Token).ConfigureAwait(false);
             await events.SettleAsync(options.CallerEvents.Count > 0, linked.Token).ConfigureAwait(false);
             var (captured, truncated) = events.Snapshot();
             return new SignalRClientInvocationResult<TResult>(target.Hub, method, result, captured, truncated);
         }
         catch (Exception exception) when (Translate(exception, target, method, cancellationToken, timeout) is { } translated)
         {
+            lease?.Discard(exception);
             throw translated;
+        }
+        catch (Exception exception)
+        {
+            lease?.Discard(exception);
+            throw;
         }
         finally
         {
-            await CloseAsync(connection).ConfigureAwait(false);
+            if (lease is not null)
+            {
+                await lease.ReleaseAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -99,21 +110,22 @@ internal static class SignalRClientRunner
         object?[] arguments,
         SignalRClientStreamOptions options,
         IServiceProvider services,
+        OperationInvocationContext invocation,
         CancellationToken cancellationToken)
     {
         using var timeout = CreateTimeout(target, options);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         var url = target.ResolveUrl(services);
         var events = new CapturedEvents(0);
-        var connection = Build(target, url, options, services, events);
         var items = new List<TItem>();
         var end = SignalRStreamEnd.Completed;
+        Lease? lease = null;
         try
         {
-            await StartAsync(connection, target, cancellationToken, timeout, linked.Token).ConfigureAwait(false);
+            lease = await OpenAsync(target, url, options, services, invocation, events, cancellationToken, timeout, linked.Token).ConfigureAwait(false);
             try
             {
-                await foreach (var item in connection.StreamAsyncCore<TItem>(method, arguments, linked.Token).ConfigureAwait(false))
+                await foreach (var item in lease.Connection.StreamAsyncCore<TItem>(method, arguments, linked.Token).ConfigureAwait(false))
                 {
                     items.Add(item);
                     if (items.Count >= options.MaxItems)
@@ -126,26 +138,87 @@ internal static class SignalRClientRunner
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 end = SignalRStreamEnd.TimeLimit;
+                lease.Discard(null);
             }
 
             return new SignalRClientStreamResult<TItem>(target.Hub, method, items, end);
         }
         catch (Exception exception) when (Translate(exception, target, method, cancellationToken, timeout) is { } translated)
         {
+            lease?.Discard(exception);
             throw translated;
+        }
+        catch (Exception exception)
+        {
+            lease?.Discard(exception);
+            throw;
         }
         finally
         {
-            await CloseAsync(connection).ConfigureAwait(false);
+            if (lease is not null)
+            {
+                await lease.ReleaseAsync().ConfigureAwait(false);
+            }
         }
     }
 
     private static CancellationTokenSource CreateTimeout(SignalRClientTarget target, SignalRClientMethodOptions options) =>
         new(options.Timeout ?? target.Options.Timeout);
 
-    private static HubConnection Build(SignalRClientTarget target, Uri url, SignalRClientMethodOptions options, IServiceProvider services, CapturedEvents events)
+    private static async Task<Lease> OpenAsync(
+        SignalRClientTarget target,
+        Uri url,
+        SignalRClientMethodOptions options,
+        IServiceProvider services,
+        OperationInvocationContext invocation,
+        CapturedEvents events,
+        CancellationToken caller,
+        CancellationTokenSource timeout,
+        CancellationToken token)
     {
-        var connection = new HubConnectionBuilder()
+        if (invocation.Session is { } session && target.Options.ReuseConnectionInSession
+            && (string.IsNullOrEmpty(invocation.Credential) || target.Options.KeepCredentialedConnection))
+        {
+            var connections = session.GetOrAdd(typeof(SessionConnections), static () => new SessionConnections());
+            return await connections.LeaseAsync(
+                target.Options,
+                url,
+                invocation.Credential,
+                connection => AttachHandlers(connection, options, events),
+                () => ConnectAsync(target, url, options, services, events, shared: true, caller, timeout, token),
+                token).ConfigureAwait(false);
+        }
+
+        var (single, handlers) = await ConnectAsync(target, url, options, services, events, shared: false, caller, timeout, token).ConfigureAwait(false);
+        return new Lease(single, handlers, null);
+    }
+
+    private static async Task<(HubConnection Connection, List<IDisposable> Handlers)> ConnectAsync(
+        SignalRClientTarget target,
+        Uri url,
+        SignalRClientMethodOptions options,
+        IServiceProvider services,
+        CapturedEvents events,
+        bool shared,
+        CancellationToken caller,
+        CancellationTokenSource timeout,
+        CancellationToken token)
+    {
+        var connection = Build(target, url, services, shared);
+        var handlers = AttachHandlers(connection, options, events);
+        try
+        {
+            await StartAsync(connection, target, caller, timeout, token).ConfigureAwait(false);
+            return (connection, handlers);
+        }
+        catch
+        {
+            await CloseAsync(connection).ConfigureAwait(false);
+            throw;
+        }
+    }
+    private static HubConnection Build(SignalRClientTarget target, Uri url, IServiceProvider services, bool shared) =>
+        new HubConnectionBuilder()
             .WithUrl(url, connectionOptions =>
             {
                 connectionOptions.HttpMessageHandlerFactory = inner =>
@@ -157,14 +230,22 @@ internal static class SignalRClientRunner
 
                     return new SameOriginHandler(inner, url);
                 };
+                if (shared)
+                {
+                    // Long polling asks the access token provider again on every poll, after the call's scope and credential are gone.
+                    connectionOptions.Transports = HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents;
+                }
+
                 target.Options.ConfigureConnection?.Invoke(connectionOptions, services);
             })
             .Build();
-
+    private static List<IDisposable> AttachHandlers(HubConnection connection, SignalRClientMethodOptions options, CapturedEvents events)
+    {
+        var handlers = new List<IDisposable>();
         foreach (var (name, argumentCount, project) in options.CallerEvents)
         {
             var types = Enumerable.Repeat(typeof(JsonElement), argumentCount).ToArray();
-            connection.On(name, types, arguments =>
+            handlers.Add(connection.On(name, types, arguments =>
             {
                 events.Arrived();
                 try
@@ -189,12 +270,11 @@ internal static class SignalRClientRunner
                 }
 
                 return Task.CompletedTask;
-            });
+            }));
         }
 
-        return connection;
+        return handlers;
     }
-
     private static async Task StartAsync(HubConnection connection, SignalRClientTarget target, CancellationToken caller, CancellationTokenSource timeout, CancellationToken token)
     {
         try
@@ -261,7 +341,7 @@ internal static class SignalRClientRunner
         }
     }
 
-    private static async Task CloseAsync(HubConnection connection)
+    internal static async Task CloseAsync(HubConnection connection)
     {
         try
         {

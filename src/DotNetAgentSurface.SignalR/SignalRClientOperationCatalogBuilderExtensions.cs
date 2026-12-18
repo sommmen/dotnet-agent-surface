@@ -9,7 +9,7 @@ public static class SignalRClientOperationCatalogBuilderExtensions
 {
     /// <summary>
     /// Adds an opt-in set of client-to-server operations for one hub. Each call opens a new connection to
-    /// <paramref name="url"/>, so the hub's real authentication, authorization, filters and connection lifetime
+    /// <paramref name="url"/> (unless <see cref="SignalRClientHubOptions.ReuseConnectionInSession"/> is set and a resident host provides a session), so the hub's real authentication, authorization, filters and connection lifetime
     /// (<c>OnConnectedAsync</c> / <c>OnDisconnectedAsync</c>) all run exactly as for any other client, and the
     /// connection is closed when the call ends. Only methods registered on the <see cref="SignalRClientHubBuilder"/> can be
     /// called; the hub, endpoint, method and credentials are never taken from the operation caller.
@@ -108,8 +108,8 @@ public sealed class SignalRClientHubBuilder
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Calls", method),
-                async (TRequest request, IServiceProvider services, CancellationToken cancellationToken) =>
-                    await SignalRClientRunner.InvokeAsync<TResult>(target, method, [request], methodOptions, services, cancellationToken).ConfigureAwait(false),
+                async (TRequest request, IServiceProvider services, OperationInvocationContext invocation, CancellationToken cancellationToken) =>
+                    await SignalRClientRunner.InvokeAsync<TResult>(target, method, [request], methodOptions, services, invocation, cancellationToken).ConfigureAwait(false),
                 registration => Configure(registration, hubOptions, methodOptions));
         });
         return this;
@@ -126,8 +126,8 @@ public sealed class SignalRClientHubBuilder
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Calls", method),
-                async (IServiceProvider services, CancellationToken cancellationToken) =>
-                    await SignalRClientRunner.InvokeAsync<TResult>(target, method, [], methodOptions, services, cancellationToken).ConfigureAwait(false),
+                async (IServiceProvider services, OperationInvocationContext invocation, CancellationToken cancellationToken) =>
+                    await SignalRClientRunner.InvokeAsync<TResult>(target, method, [], methodOptions, services, invocation, cancellationToken).ConfigureAwait(false),
                 registration => Configure(registration, hubOptions, methodOptions));
         });
         return this;
@@ -147,8 +147,8 @@ public sealed class SignalRClientHubBuilder
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Collects the stream of", method),
-                async (TRequest request, IServiceProvider services, CancellationToken cancellationToken) =>
-                    await SignalRClientRunner.StreamAsync<TItem>(target, method, [request], methodOptions, services, cancellationToken).ConfigureAwait(false),
+                async (TRequest request, IServiceProvider services, OperationInvocationContext invocation, CancellationToken cancellationToken) =>
+                    await SignalRClientRunner.StreamAsync<TItem>(target, method, [request], methodOptions, services, invocation, cancellationToken).ConfigureAwait(false),
                 registration => Configure(registration, hubOptions, methodOptions));
         });
         return this;
@@ -164,8 +164,8 @@ public sealed class SignalRClientHubBuilder
             catalog.Add(
                 operationName,
                 Describe(methodOptions, "Collects the stream of", method),
-                async (IServiceProvider services, CancellationToken cancellationToken) =>
-                    await SignalRClientRunner.StreamAsync<TItem>(target, method, [], methodOptions, services, cancellationToken).ConfigureAwait(false),
+                async (IServiceProvider services, OperationInvocationContext invocation, CancellationToken cancellationToken) =>
+                    await SignalRClientRunner.StreamAsync<TItem>(target, method, [], methodOptions, services, invocation, cancellationToken).ConfigureAwait(false),
                 registration => Configure(registration, hubOptions, methodOptions));
         });
         return this;

@@ -23,6 +23,25 @@ public sealed class SignalRClientHubOptions
     /// </summary>
     public bool AllowNonLoopbackEndpoint { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether a resident host (<c>AgentSurfaceCliHost.ServeAsync</c>) keeps one connection to this hub open for the whole
+    /// session instead of opening and closing one per call, so connection-scoped hub state such as group membership and
+    /// <c>Context.ConnectionId</c> carries from one call to the next. Defaults to <see langword="false"/>, and a host without a session
+    /// (the one-shot command line, MCP or HTTP hosts) always uses one connection per call. The connection is replaced when it is no
+    /// longer connected, when a call fails because the connection broke, or when the endpoint or credential changes; it is closed
+    /// when the session ends. Caller events are captured only while a call runs, and the hub's automatic reconnect is never used.
+    /// </summary>
+    public bool ReuseConnectionInSession { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a connection opened with a per-call credential (the credential the host resolved for the call) may be
+    /// reused. Defaults to <see langword="false"/>: a call that carries a credential then gets its own connection, closed when the
+    /// call ends, so no credential outlives its call. When <see langword="true"/> the connection stays authenticated as that credential
+    /// for the session, is reused only by calls that carry the same credential, and is replaced when the credential changes.
+    /// Only meaningful with <see cref="ReuseConnectionInSession"/>.
+    /// </summary>
+    public bool KeepCredentialedConnection { get; set; }
+
     /// <summary>Gets or sets the category assigned to the hub's operations. Defaults to <c>SignalR</c>.</summary>
     public string? Category { get; set; } = "SignalR";
 

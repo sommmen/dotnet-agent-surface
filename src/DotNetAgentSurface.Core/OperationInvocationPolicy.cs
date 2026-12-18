@@ -63,7 +63,27 @@ public sealed record OperationInvocationContext(ClaimsPrincipal? Principal = nul
     /// </summary>
     public IServiceProvider? Services { get; init; }
 
+    /// <summary>
+    /// Gets the state that outlives a single call, or <see langword="null"/> when the host runs each call on its own (the one-shot
+    /// command line, an MCP or HTTP host). Only a resident host such as <c>AgentSurfaceCliHost.ServeAsync</c> provides one.
+    /// </summary>
+    public IOperationSession? Session { get; init; }
+
     public bool HasAuthenticatedPrincipal => Principal?.Identity?.IsAuthenticated == true;
+}
+
+/// <summary>
+/// State shared by every call of one resident host run. A resident host disposes it when it stops, whether that is an exit request,
+/// end of input, an idle timeout or cancellation.
+/// </summary>
+public interface IOperationSession
+{
+    /// <summary>Returns the state stored under <paramref name="key"/>, creating it with <paramref name="factory"/> on first use.</summary>
+    /// <typeparam name="T">The state type. It is disposed asynchronously when the session ends.</typeparam>
+    /// <param name="key">Identifies the state; use a type or an object nobody else can create.</param>
+    /// <param name="factory">Creates the state. It runs at most once per key.</param>
+    T GetOrAdd<T>(object key, Func<T> factory)
+        where T : class, IAsyncDisposable;
 }
 
 /// <summary>Explicit, host-supplied approval for safety-gated operation invocations.</summary>

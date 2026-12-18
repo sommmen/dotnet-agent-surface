@@ -31,6 +31,10 @@ versioning and removals go through a deprecation cycle.
 
 ## Unreleased
 
+### Added (DotNetAgentSurface.SignalR, DotNetAgentSurface.Hosting)
+
+- Opt-in per-hub connection reuse in a resident serve process: `SignalRClientHubOptions.ReuseConnectionInSession` keeps one `HubConnection` per hub for the whole `AgentSurfaceCliHost.ServeAsync` session (JSON lines and MCP), so connection-scoped hub methods such as a group subscribe followed by an unsubscribe see the same `Context.ConnectionId`. It is replaced when it breaks or the URL or credential changes and closed when the session ends. A call with a per-call credential keeps using its own short-lived connection unless `KeepCredentialedConnection` is set. One-shot hosts are unchanged. `OperationInvocationContext.Session` (`IOperationSession`) is the new session-lifetime state a resident host provides. See [docs/cli-usage.md](docs/cli-usage.md).
+
 ### Changed (licensing)
 
 - **Breaking for consumers who rely on the MIT licence:** the source is now licensed under Apache-2.0 (`LICENSE`), and the official binaries (the NuGet packages) are covered by the Open Source Maintenance Fee EULA (`OSMFEULA.txt`). Every package now declares `PackageLicenseFile` `OSMFEULA.txt` instead of the MIT `PackageLicenseExpression`, and packs both files. Review the EULA before updating.

@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Microsoft.Testing.Extensions.GitHubActionsReport" />
   </ItemGroup>
@@ -20,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetAgentSurface.Hosting\DotNetAgentSurface.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\DotNetAgentSurface.SignalR\DotNetAgentSurface.SignalR.csproj" />
     <ProjectReference Include="..\..\samples\DotNetAgentSurface.Samples\DotNetAgentSurface.Samples.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

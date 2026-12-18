@@ -134,9 +134,9 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
     public async Task A_changed_url_gets_a_new_connection_and_the_old_one_is_closed()
     {
         await using var session = new TestSession();
-        var path = "/hubs/a";
+        var path = new[] { "/hubs/a" };
         var catalog = new OperationCatalogBuilder()
-            .AddSignalRClientHub("recording", _ => new Uri(_baseUrl, path), hub =>
+            .AddSignalRClientHub("recording", _ => new Uri(_baseUrl, path[0]), hub =>
             {
                 hub.Options.SafetyLevel = AgentSafetyLevel.Safe;
                 hub.Options.ReuseConnectionInSession = true;
@@ -146,7 +146,7 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
 
         var first = await CallAsync<string>(catalog, "connection-id", session);
         var again = await CallAsync<string>(catalog, "connection-id", session);
-        path = "/hubs/b";
+        path[0] = "/hubs/b";
         var moved = await CallAsync<string>(catalog, "connection-id", session);
 
         Assert.Equal(first.Result, again.Result);

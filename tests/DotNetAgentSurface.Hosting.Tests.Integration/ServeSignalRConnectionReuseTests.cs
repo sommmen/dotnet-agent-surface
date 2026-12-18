@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Text.Json;
 using DotNetAgentSurface.Core;
 using DotNetAgentSurface.SignalR;

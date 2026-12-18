@@ -269,8 +269,9 @@ internal static class SignalRClientRunner
             {
                 last = await provider().ConfigureAwait(false);
             }
-            catch (ObjectDisposedException)
+            catch (ObjectDisposedException) when (last is not null)
             {
+                // Scope of the opening call is gone; reuse the last token it returned.
             }
 
             return last;

@@ -74,7 +74,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     [Fact]
     public async Task The_idle_timeout_closes_the_shared_connection()
     {
-        var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
+        using var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
 
         var result = await ServeAsync(reuse: true, input, idle: TimeSpan.FromMilliseconds(500)).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
@@ -87,7 +87,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     public async Task Cancellation_closes_the_shared_connection()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
+        using var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
         var serving = ServeAsync(reuse: true, input, cancellation: cancellation.Token);
         await WaitForAsync(() => _probe.Connected == 1);
 

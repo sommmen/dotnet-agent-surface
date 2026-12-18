@@ -95,7 +95,9 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
         var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
-        await Assert.ThrowsAnyAsync<Exception>(async () => await CallAsync<object>(catalog, "signalr-recording-drop", session));
+        var dropped = await InvokeAsync(catalog, "signalr-recording-drop", session, null);
+        Assert.False(dropped.Succeeded);
+        await WaitForAsync(() => _state.Disconnected == 1);
         var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
         Assert.NotEqual(first.Result, second.Result);

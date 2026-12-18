@@ -63,26 +63,17 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         await WaitForAsync(() => _state.Disconnected == 1);
     }
 
-    [Fact]
-    public async Task Without_the_option_each_call_gets_its_own_connection_even_in_a_session()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Each_call_gets_its_own_connection_without_the_option_or_without_a_session(bool reuse, bool inSession)
     {
         await using var session = new TestSession();
-        var catalog = Catalog(_ => { });
+        var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = reuse);
+        IOperationSession? callSession = inSession ? session : null;
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
-
-        Assert.NotEqual(first.Result, second.Result);
-        await WaitForAsync(() => _state.Disconnected == 2);
-    }
-
-    [Fact]
-    public async Task Without_a_session_each_call_gets_its_own_connection_even_with_the_option()
-    {
-        var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session: null);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session: null);
+        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", callSession);
+        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", callSession);
 
         Assert.NotEqual(first.Result, second.Result);
         await WaitForAsync(() => _state.Disconnected == 2);
@@ -118,19 +109,7 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         Assert.NotEqual(first.Result, second.Result);
     }
 
-    [Fact]
-    public async Task A_failing_hub_method_does_not_cost_the_connection()
-    {
-        await using var session = new TestSession();
-        var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
-        var failure = await InvokeAsync(catalog, "signalr-recording-fail", session, null);
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
-
-        Assert.False(failure.Succeeded);
-        Assert.Equal(first.Result, second.Result);
-    }
 
     [Fact]
     public async Task A_changed_url_gets_a_new_connection_and_the_old_one_is_closed()
@@ -162,8 +141,8 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, credential: "token-one");
-        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, credential: "token-one");
+        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
+        var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
         var plain = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
         var plainAgain = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
@@ -183,9 +162,9 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
             hub.Options.ConfigureConnection = (connection, _) => connection.AccessTokenProvider = () => Task.FromResult<string?>("unused");
         });
 
-        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, credential: "token-one");
-        var same = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, credential: "token-one");
-        var changed = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, credential: "token-two");
+        var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
+        var same = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-one"));
+        var changed = await CallAsync<string>(catalog, "signalr-recording-connection-id", session, new CallInput(Credential: "token-two"));
         var withoutCredential = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
         Assert.Equal(first.Result, same.Result);
@@ -208,17 +187,19 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         Assert.Equal(2, Assert.Single(second.Events).Arguments[0].GetInt32());
     }
 
-    [Fact]
-    public async Task A_stream_on_a_shared_connection_leaves_it_usable()
+    [Theory]
+    [InlineData("signalr-recording-fail", false)]
+    [InlineData("signalr-recording-numbers", true)]
+    public async Task A_failing_call_or_a_stream_does_not_cost_the_shared_connection(string operation, bool succeeds)
     {
         await using var session = new TestSession();
         var catalog = Catalog(hub => hub.Options.ReuseConnectionInSession = true);
         var first = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
-        var stream = await InvokeAsync(catalog, "signalr-recording-numbers", session, null);
+        var result = await InvokeAsync(catalog, operation, session, null);
         var second = await CallAsync<string>(catalog, "signalr-recording-connection-id", session);
 
-        Assert.True(stream.Succeeded, stream.Error);
+        Assert.True(result.Succeeded == succeeds, result.Error);
         Assert.Equal(first.Result, second.Result);
     }
 
@@ -245,10 +226,9 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         OperationCatalog catalog,
         string operation,
         IOperationSession? session,
-        Dictionary<string, JsonElement>? inputs = null,
-        string? credential = null)
+        CallInput? input = null)
     {
-        var result = await InvokeAsync(catalog, operation, session, inputs, credential);
+        var result = await InvokeAsync(catalog, operation, session, input);
         Assert.True(result.Succeeded, result.Error);
         return Assert.IsType<SignalRClientInvocationResult<T>>(result.Value);
     }
@@ -257,16 +237,15 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
         OperationCatalog catalog,
         string operation,
         IOperationSession? session,
-        Dictionary<string, JsonElement>? inputs,
-        string? credential = null)
+        CallInput? input)
     {
         var descriptor = Assert.Single(catalog.Operations, candidate => candidate.Name == operation);
         return new OperationInvoker(new ServiceCollection().BuildServiceProvider())
-            .InvokeAsync(descriptor, inputs ?? [], TestContext.Current.CancellationToken, invocationContext: new OperationInvocationContext(Credential: credential) { Session = session });
+            .InvokeAsync(descriptor, input?.Inputs ?? [], TestContext.Current.CancellationToken, invocationContext: new OperationInvocationContext(Credential: input?.Credential) { Session = session });
     }
 
-    private static Dictionary<string, JsonElement> Raw(string json) =>
-        new() { ["request"] = JsonDocument.Parse(json).RootElement.Clone() };
+    private static CallInput Raw(string json) =>
+        new(new Dictionary<string, JsonElement> { ["request"] = JsonDocument.Parse(json).RootElement.Clone() });
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
@@ -277,6 +256,8 @@ public sealed class SignalRSessionConnectionReuseTests : IAsyncLifetime
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
     }
+
+    private sealed record CallInput(Dictionary<string, JsonElement>? Inputs = null, string? Credential = null);
 
     public sealed record GroupRequest(string Group);
 

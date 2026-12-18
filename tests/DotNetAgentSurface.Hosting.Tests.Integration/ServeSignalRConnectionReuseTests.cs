@@ -37,7 +37,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     public async Task A_subscribe_then_unsubscribe_in_one_serve_session_share_a_connection_that_closes_on_exit()
     {
         var result = await ServeAsync(
-            reuse: true,
+            new ServeSettings(),
             Lines(
                 """{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""",
                 """{"operation":"signalr-probe-broadcast","inputs":{"request":{"group":"orders"}}}""",
@@ -60,7 +60,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     public async Task Without_the_opt_in_every_call_in_a_serve_session_gets_its_own_connection()
     {
         var result = await ServeAsync(
-            reuse: false,
+            new ServeSettings(Reuse: false),
             Lines(
                 """{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""",
                 """{"operation":"signalr-probe-unsubscribe","inputs":{"request":{"group":"orders"}}}""",
@@ -76,7 +76,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     {
         using var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
 
-        var result = await ServeAsync(reuse: true, input, idle: TimeSpan.FromMilliseconds(500)).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        var result = await ServeAsync(new ServeSettings(Idle: TimeSpan.FromMilliseconds(500)), input).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("Idle for", result.Error);
@@ -88,7 +88,7 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         using var input = new HoldingReader("""{"operation":"signalr-probe-subscribe","inputs":{"request":{"group":"orders"}}}""" + "\n");
-        var serving = ServeAsync(reuse: true, input, cancellation: cancellation.Token);
+        var serving = ServeAsync(new ServeSettings(Cancellation: cancellation.Token), input);
         await WaitForAsync(() => _probe.Connected == 1);
 
         await cancellation.CancelAsync();
@@ -102,14 +102,13 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
     public async Task A_per_call_credential_is_not_kept_on_a_shared_connection_unless_the_hub_opts_in()
     {
         var result = await ServeAsync(
-            reuse: true,
+            new ServeSettings(Credential: true),
             Lines(
                 """{"operation":"signalr-probe-connection-id","credential":"invented-token"}""",
                 """{"operation":"signalr-probe-connection-id","credential":"invented-token"}""",
                 """{"operation":"signalr-probe-connection-id"}""",
                 """{"operation":"signalr-probe-connection-id"}""",
-                """{"command":"exit"}"""),
-            credential: true);
+                """{"command":"exit"}"""));
 
         Assert.Equal(0, result.ExitCode);
         var ids = _probe.ConnectionIds.ToArray();
@@ -120,24 +119,24 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
         await WaitForAsync(() => _probe.Disconnected == 3);
     }
 
-    private Task<ServeResult> ServeAsync(bool reuse, TextReader input, TimeSpan? idle = null, CancellationToken? cancellation = null, bool credential = false)
+    private Task<ServeResult> ServeAsync(ServeSettings settings, TextReader input)
     {
         var catalog = new OperationCatalogBuilder()
             .AddSignalRClientHub("probe", _hubUrl, hub =>
             {
                 hub.Options.SafetyLevel = AgentSafetyLevel.Safe;
                 hub.Options.Timeout = TimeSpan.FromSeconds(10);
-                hub.Options.ReuseConnectionInSession = reuse;
+                hub.Options.ReuseConnectionInSession = settings.Reuse;
                 hub.Invoke<string>("ConnectionId");
                 hub.Invoke<GroupRequest, string>("Subscribe");
                 hub.Invoke<GroupRequest, string>("Unsubscribe");
                 hub.Invoke<GroupRequest, int>("Broadcast", method => method.CaptureCallerEvent("Delivered"));
             })
             .Build();
-        return ServeCoreAsync(catalog, input, idle, cancellation ?? TestContext.Current.CancellationToken, credential);
+        return ServeCoreAsync(catalog, input, settings);
     }
 
-    private static async Task<ServeResult> ServeCoreAsync(OperationCatalog catalog, TextReader input, TimeSpan? idle, CancellationToken cancellation, bool credential)
+    private static async Task<ServeResult> ServeCoreAsync(OperationCatalog catalog, TextReader input, ServeSettings settings)
     {
         var output = new StringWriter();
         var error = new StringWriter();
@@ -149,13 +148,13 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
             {
                 options.Error = error;
                 options.HandleCancelKeyPress = false;
-                if (credential)
+                if (settings.Credential)
                 {
                     options.Credential = new AgentSurfaceCliCredentialOptions();
                 }
             },
-            new AgentSurfaceCliServeOptions { Input = input, Output = output, RequireSnapshot = false, IdleTimeout = idle ?? TimeSpan.FromMinutes(5) },
-            cancellation);
+            new AgentSurfaceCliServeOptions { Input = input, Output = output, RequireSnapshot = false, IdleTimeout = settings.Idle ?? TimeSpan.FromMinutes(5) },
+            settings.Cancellation ?? TestContext.Current.CancellationToken);
         var lines = output.ToString()
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonDocument.Parse(line).RootElement.Clone())
@@ -174,6 +173,8 @@ public sealed class ServeSignalRConnectionReuseTests : IAsyncLifetime
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
     }
+
+    private sealed record ServeSettings(bool Reuse = true, TimeSpan? Idle = null, CancellationToken? Cancellation = null, bool Credential = false);
 
     private sealed record ServeResult(int ExitCode, List<JsonElement> Responses, string Error);
 

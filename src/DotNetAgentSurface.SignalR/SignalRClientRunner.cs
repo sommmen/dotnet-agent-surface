@@ -176,8 +176,7 @@ internal static class SignalRClientRunner
         CancellationTokenSource timeout,
         CancellationToken token)
     {
-        if (invocation.Session is { } session && target.Options.ReuseConnectionInSession
-            && (string.IsNullOrEmpty(invocation.Credential) || target.Options.KeepCredentialedConnection))
+        if (invocation.Session is { } session && CanShareConnection(target.Options, invocation))
         {
             var connections = session.GetOrAdd(typeof(SessionConnections), static () => new SessionConnections());
             return await connections.LeaseAsync(
@@ -191,6 +190,16 @@ internal static class SignalRClientRunner
 
         var (single, handlers) = await ConnectAsync(target, url, options, services, events, shared: false, caller, timeout, token).ConfigureAwait(false);
         return new Lease(single, handlers, null);
+    }
+
+    private static bool CanShareConnection(SignalRClientHubOptions options, OperationInvocationContext invocation)
+    {
+        if (!options.ReuseConnectionInSession)
+        {
+            return false;
+        }
+
+        return string.IsNullOrEmpty(invocation.Credential) || options.KeepCredentialedConnection;
     }
 
     private static async Task<(HubConnection Connection, List<IDisposable> Handlers)> ConnectAsync(

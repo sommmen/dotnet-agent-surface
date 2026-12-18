@@ -237,8 +237,36 @@ internal static class SignalRClientRunner
                 }
 
                 target.Options.ConfigureConnection?.Invoke(connectionOptions, services);
+                if (shared)
+                {
+                    connectionOptions.AccessTokenProvider = SessionSafe(connectionOptions.AccessTokenProvider);
+                }
             })
             .Build();
+
+    // The provider may use services of the opening call's scope, which is disposed while the shared connection lives on; the 401 retry of
+    // the HTTP handler then asks again, so fall back to the last token it returned instead of touching a disposed scope.
+    private static Func<Task<string?>>? SessionSafe(Func<Task<string?>>? provider)
+    {
+        if (provider is null)
+        {
+            return null;
+        }
+
+        string? last = null;
+        return async () =>
+        {
+            try
+            {
+                last = await provider().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            return last;
+        };
+    }
     private static List<IDisposable> AttachHandlers(HubConnection connection, SignalRClientMethodOptions options, CapturedEvents events)
     {
         var handlers = new List<IDisposable>();
